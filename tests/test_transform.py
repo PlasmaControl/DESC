@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 import desc.examples
-from desc.backend import jit, jnp
+from desc.backend import jax, jit, jnp
 from desc.basis import (
     ChebyshevDoubleFourierBasis,
     DoubleFourierSeries,
@@ -1061,6 +1061,38 @@ class TestPestTransform:
             np.testing.assert_allclose(dt_f, self._f(ref.nodes, (0, 1, 0)), atol=1e-11)
             np.testing.assert_allclose(c_fit, c, atol=1e-12)
             np.testing.assert_allclose(proj, V.T @ y, atol=1e-11)
+
+    @pytest.mark.unit
+    def test_pest_jvp_with_respect_to_nodes(self):
+        """Derivatives with respect to the grid nodes are finite and match direct1."""
+        basis = self._basis()
+        ref = self._grid(5)
+        idx = dict(
+            _unique_zeta_idx=np.asarray(ref.unique_zeta_idx),
+            _inverse_zeta_idx=np.asarray(ref.inverse_zeta_idx),
+        )
+        c = self._coeffs(basis)
+        tangent = np.random.default_rng(5).standard_normal(ref.nodes.shape)
+
+        def f(nodes, method):
+            grid = Grid(nodes, NFP=self.NFP, sort=False, jitable=True, **idx)
+            transform = Transform(
+                grid, basis, derivs=np.array([[0, 1, 0]]), method=method, build=True
+            )
+            assert transform.method == method
+            return transform.transform(c, 0, 1, 0)
+
+        jvp = {
+            method: jax.jvp(lambda x: f(x, method), (ref.nodes,), (tangent,))[1]
+            for method in ("pest", "direct1")
+        }
+        assert np.all(np.isfinite(jvp["pest"]))
+        np.testing.assert_allclose(jvp["pest"], jvp["direct1"], atol=1e-10)
+        grad = {
+            method: jax.grad(lambda x: jnp.sum(f(x, method) ** 2))(ref.nodes)
+            for method in ("pest", "direct1")
+        }
+        np.testing.assert_allclose(grad["pest"], grad["direct1"], atol=1e-10)
 
     @pytest.mark.unit
     def test_get_transforms_honors_pest(self):

@@ -317,19 +317,19 @@ class Transform(IOAble):
             basis.modes[None, :, 2] == basis.modes[basis.unique_N_idx, None, 2]
         )[0]
         self.fft_index = np.atleast_1d(np.squeeze(self.num_n_modes * row + col))
-        dft_nodes = jnp.hstack(
+        dft_nodes = jnp.column_stack(
             [
-                jnp.zeros((self.zeta_nodes.size, 2), dtype=self.zeta_nodes.dtype),
-                self.zeta_nodes[:, jnp.newaxis],
+                jnp.ones_like(self.zeta_nodes),
+                jnp.zeros_like(self.zeta_nodes),
+                self.zeta_nodes,
             ]
         )
         self.dft_grid = Grid(dft_nodes, sort=False, jitable=True, axis_shift=0)
         self.pest_zeta_idx = zeta_idx
 
-        # Check how many nodes are in each zeta plane. That needs the index VALUES, so
-        # with traced indices (a Grid built under jit) skip it: the fit then uses the
-        # full pinv, and `transform`/`project` only gather with `zeta_idx`, which works
-        # traced.
+        # Check how many nodes are in each zeta plane. That needs the index values, so
+        # with traced indices skip it: the fit then uses the full pinv
+        # and `transform`/`project` only gather with `zeta_idx`
         if _is_traced(zeta_idx):
             self.pest_plane_idx = None
             return

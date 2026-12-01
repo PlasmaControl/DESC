@@ -1857,7 +1857,9 @@ def test_load_current_half_mesh():
 
 @pytest.mark.unit
 def test_vmec_profile_types():
-    """VMEC input profile types are evaluated as LIBSTELL does."""
+    """VMEC input profile types are evaluated as PARVMEC does."""
+    # analytic values from the formulas in
+    # https://github.com/ORNL-Fusion/PARVMEC/blob/587683225a280933148f0298e8a649d4c26ebc4a/Sources/Initialization_Cleanup/profile_functions.f # noqa:E501
     from scipy.special import erf
 
     s = np.array([0.0, 0.25, 0.3, 0.75, 1.0])

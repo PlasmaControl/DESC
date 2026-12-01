@@ -975,7 +975,8 @@ def _vmec_aux(data, prefix):
 def _vmec_clamped_spline(s, f):
     from scipy.interpolate import CubicSpline
 
-    # end slopes from the quadratic through the outer three points (spline_cubic.f)
+    # end slopes from the quadratic through the outer three points, as in
+    # https://github.com/ORNL-Fusion/LIBSTELL/blob/cacea89c67fc1308c86e85aa25abaf028df0c961/Sources/Miscel/spline_cubic.f # noqa:E501
     c = ((f[2] - f[0]) / (s[2] - s[0]) - (f[1] - f[0]) / (s[1] - s[0])) / (s[2] - s[1])
     yp1 = (f[1] - f[0]) / (s[1] - s[0]) - c * (s[1] - s[0])
     c = ((f[-3] - f[-1]) / (s[-3] - s[-1]) - (f[-2] - f[-1]) / (s[-2] - s[-1])) / (
@@ -986,7 +987,10 @@ def _vmec_clamped_spline(s, f):
 
 
 def vmec_profile(data, kind, s):  # noqa: C901
-    """Evaluate a VMEC input profile as LIBSTELL's profile_functions.f does.
+    """Evaluate a VMEC input profile as PARVMEC's profile_functions.f does.
+
+    The reference is
+    https://github.com/ORNL-Fusion/PARVMEC/blob/587683225a280933148f0298e8a649d4c26ebc4a/Sources/Initialization_Cleanup/profile_functions.f
 
     Parameters
     ----------

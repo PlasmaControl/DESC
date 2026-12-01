@@ -1270,8 +1270,9 @@ class InputReader:
         inputs["surface"] = np.pad(inputs["surface"], ((0, 0), (1, 0)), mode="constant")
         # scale pressure profile
         inputs["pressure"][:, 1] *= pres_scale
-        # VMEC normalises the current to signgs * CURTOR (profil1d.f), and the
-        # orientation of the boundary sets signgs
+        # VMEC normalises the current to signgs * CURTOR, and the orientation of
+        # the boundary sets signgs, see
+        # https://github.com/ORNL-Fusion/PARVMEC/blob/587683225a280933148f0298e8a649d4c26ebc4a/Sources/Initialization_Cleanup/profil1d.f#L123-L129 # noqa:E501
         signgs = _vmec_signgs(inputs["surface"])
         if not iota_flag:
             if ctype.lower() == "power_series":

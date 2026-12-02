@@ -61,6 +61,7 @@ Geometry
     desc.objectives.BScaleLength
     desc.objectives.MirrorRatio
     desc.objectives.GoodCoordinates
+    desc.objectives.NeutronWallLoading
 
 
 Neoclassical
@@ -186,6 +187,7 @@ Fixing degrees of freedom
     desc.objectives.FixAtomicNumber
     desc.objectives.FixElectronDensity
     desc.objectives.FixElectronTemperature
+    desc.objectives.FixIonDensity
     desc.objectives.FixIonTemperature
     desc.objectives.FixAnisotropy
     desc.objectives.FixModeR

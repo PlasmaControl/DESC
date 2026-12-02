@@ -1563,7 +1563,7 @@ def solve_regularized_surface_current(  # noqa: C901 fxn too complex
         else (
             compute_B_plasma(
                 eq,
-                eval_grid,
+                flux_eval_grid,
                 vc_source_grid,
                 normal_only=True,
                 chunk_size=B_plasma_chunk_size,

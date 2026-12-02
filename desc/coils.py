@@ -34,6 +34,7 @@ from desc.geometry import (
     SplineXYZCurve,
 )
 from desc.grid import (
+    AbstractGrid,
     AbstractGridCurve,
     CustomGridToroidalSurface,
     LinearGridCurve,
@@ -50,6 +51,7 @@ from desc.utils import (
     dot,
     equals,
     errorif,
+    errorif_wrong_grid,
     flatten_list,
     reflection_matrix,
     rpz2xyz,
@@ -602,7 +604,15 @@ class _Coil(_MagneticField, Optimizable, ABC):
                 ValueError,
                 f"source_grid for coils must have NFP=1 or NFP={NFP}",
             )
-        assert isinstance(source_grid, AbstractGridCurve)
+        errorif_wrong_grid(source_grid, AbstractGrid, msg_arg="source_grid")
+        warnif(
+            not isinstance(source_grid, AbstractGridCurve),
+            FutureWarning,
+            msg=f"Type {type(source_grid)} for argument source_grid in "
+            + "_Coil._as_precomputed_source is deprecated, "
+            + "an AbstractGridCurve will be required in the future.",
+        )
+
         if params is None:
             current = self.current
         else:
@@ -2080,7 +2090,15 @@ class CoilSet(OptimizableCollection, _Coil, MutableSequence[_CoilT]):
             source_grid = LinearGridCurve(
                 N=2 * self[0].N * getattr(self[0], "NFP", 1) + 5
             )
-        assert isinstance(source_grid, AbstractGridCurve)
+        errorif_wrong_grid(source_grid, AbstractGrid, msg_arg="source_grid")
+        warnif(
+            not isinstance(source_grid, AbstractGridCurve),
+            FutureWarning,
+            msg=f"Type {type(source_grid)} for argument source_grid in "
+            + "CoilSet._as_precomputed_source is deprecated, "
+            + "an AbstractGridCurve will be required in the future.",
+        )
+
         if params is None:
             current = self._all_currents()
         else:

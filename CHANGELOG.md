@@ -9,10 +9,20 @@ Breaking Changes and Deprecations
 
 - ``Curve`` and ``FourierRZToroidalSurface`` objects now expect grids of type ``AbstractGridCurve`` and ``AbstractGridToroidalSurface``, respectively. Their support for grids of type ``AbstractGridFlux`` is deprecated and will be removed in a future release.
 - The unused x0 and x1 coordinates for ``AbstractGridToroidalSurface`` and ``AbstractGridCurve`` grids now have values of 0. The previous default was ``rho=1.0`` for 1D and 2D grids.
+- Adds `desc.compat.flip_magnetic_field` compatibility function to reverse the direction of an Equilibrium magnetic field.
+
+Breaking Changes and Deprecations
+
+- When multiplying a profile by a scalar, it now returns a new profile of the same class type with updated parameters if possible. The old code would always convert other profile types to a ``ScaledProfile`` or update the scale parameter of the original profile instance. Negating a profile (``-profile``) now behaves the same as ``-1 * profile``, instead of always wrapping it in a ``ScaledProfile``.
 
 Bug Fixes
 
+- Fixes ``desc.set_device("gpu")`` raising ``ValueError`` when ``CUDA_VISIBLE_DEVICES`` lists GPU UUIDs or prefixes of them.
 - Fixes ``perturb`` with NumPy array weights and with 2D weight matrices.
+- Fixes how profiles are updated in ``desc.compat`` functions to work with all profile types.
+- Casts ``MTanhProfile`` params input to an array.
+- Fixes ``GenericObjective`` returning one value per node of the grid for quantities that depend on only ``theta`` or only ``zeta`` (such as ``A(z)`` and ``perimeter(z)``). As is already done for quantities that depend on only ``rho``, it now returns one value per unique ``theta`` or ``zeta``, so the length of its output, and of any ``target``, ``bounds`` or ``weight`` array given for such a quantity, is now ``grid.num_theta`` or ``grid.num_zeta`` instead of ``grid.num_nodes``.
+- Fixes ``FourierRZCurve.from_values`` rejecting curves whose points do not start at the first sample at or after ``phi = 0``, such as a closed curve given with ``phi`` from ``-pi`` to ``pi``.
 
 
 v0.17.4
@@ -66,15 +76,8 @@ Bug Fixes
 - Fixes potential scaling-based issue in DESC-based optimization methods which use adaptive Hessian scaling (e.g. ``"fmintr"``) that could occur when the problem size was small and there were directions of near-zero derivative in the problem.
 - Fixes computation of ``CoilSetLinkingNumber`` to exclude coil writhe.
 - Adjusts the `quad_weights` of coil objectives of type `_broadcast_input = "node"` to ensure their outputs are roughly independent of grid resolution.
-- Fixes bug in modified Cholesky factorization used by the trust-region
-  subproblems when the Gershgorin lower bound of the Hessian was exactly zero
-  (e.g. a Hessian with an all-zero row), producing NaN steps in ``fmintr`` and
-  ``fmin-auglag`` with the default ``tr_method="exact"``, and in
-  ``lsq-exact``/``lsq-auglag`` with ``tr_method="cho"``.
-- Fixes the Levenberg-Marquardt parameter update in the Cholesky trust-region
-  subproblem, which often failed to converge and returned inexact steps in
-  ``fmintr`` and ``fmin-auglag`` with the default ``tr_method="exact"``, and in
-  ``lsq-exact``/``lsq-auglag`` with ``tr_method="cho"``.
+- Fixes bug in modified Cholesky factorization used by the trust-region subproblems when the Gershgorin lower bound of the Hessian was exactly zero (e.g. a Hessian with an all-zero row), producing NaN steps in ``fmintr`` and ``fmin-auglag`` with the default ``tr_method="exact"``, and in ``lsq-exact``/``lsq-auglag`` with ``tr_method="cho"``.
+- Fixes the Levenberg-Marquardt parameter update in the Cholesky trust-region subproblem, which often failed to converge and returned inexact steps in ``fmintr`` and ``fmin-auglag`` with the default ``tr_method="exact"``, and in ``lsq-exact``/``lsq-auglag`` with ``tr_method="cho"``.
 - Stops `ProximalProjection` from mutating `solve_options` during iterations.
 - Fixes ``FourierRZCoil``, ``SplineXYZCoil`` and other coils' ``compute_magnetic_field`` and ``compute_magnetic_vector_potential`` removing ``current`` from the caller's ``params`` dictionary when it was used to override the coil current, which made repeated calls with the same ``params`` silently use the coil's stored current instead.
 - Fixed bug that occured when passing in ``_surf_batch_size`` kwarg to ``Omnigenity`` and ``QuasisymmetryBoozer`` objectives

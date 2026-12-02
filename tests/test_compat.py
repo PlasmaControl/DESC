@@ -21,7 +21,7 @@ def test_flip_magnetic_field_iota():
     """Test flip_magnetic_field on an Equilibrium with an iota profile."""
     eq = get("HELIOTRON")
 
-    grid = QuadratureGrid(L=eq.L_grid, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP)
+    grid = QuadratureGridFlux(L=eq.L_grid, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP)
     data_keys = ["B_R", "B_phi", "B_Z", "|F|"]
 
     data_old = eq.compute(data_keys, grid=grid)
@@ -44,7 +44,7 @@ def test_flip_magnetic_field_current():
     """Test flip_magnetic_field on an Equilibrium with a current profile."""
     eq = get("NCSX")
 
-    grid = QuadratureGrid(L=eq.L_grid, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP)
+    grid = QuadratureGridFlux(L=eq.L_grid, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP)
     data_keys = ["B_R", "B_phi", "B_Z", "|F|"]
 
     data_old = eq.compute(data_keys, grid=grid)

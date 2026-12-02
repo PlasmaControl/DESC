@@ -156,7 +156,7 @@ class TestObjectiveFunction:
     def test_generic_theta_zeta_only(self):
         """Test GenericObjective for quantities that only depend on theta or zeta."""
         eq = get("HELIOTRON")
-        grid = LinearGrid(L=2, M=eq.M_grid, N=4, NFP=eq.NFP)
+        grid = LinearGridFlux(L=2, M=eq.M_grid, N=4, NFP=eq.NFP)
         for f, label in [
             ("theta", "poloidal"),
             ("zeta", "zeta"),

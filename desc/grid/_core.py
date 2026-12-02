@@ -196,12 +196,12 @@ class AbstractGrid(IOAble, ABC):
         ----------
         x : ndarray, shape(N,) or shape(N,3)
             Data to reshape.
-        order : str
-            Desired order of axes for returned data. Should be a permutation of
-            ``grid.coordinates``, eg ``order="rtz"`` has the first axis of the returned
-            data correspond to different rho coordinates, the second axis to different
-            theta, etc. ``order="trz"`` would have the first axis correspond to theta,
-            and so on.
+        order : str, len(3)
+            Desired order of axes for returned data. Must be a permutation of
+            ``self.coordinates``, including underscores for unused coordinates.
+            e.g. ``order="rtz"`` has the first axis of the returned data correspond to
+            different rho coordinates, the second axis to different theta, etc.
+            ``order="trz"`` would have the first axis correspond to theta, and so on.
 
         Returns
         -------
@@ -249,11 +249,11 @@ class AbstractGrid(IOAble, ABC):
         x : ndarray, shape(n1, n2, n3,...)
             Data to reshape.
         order : str
-            Order of axes for input data. Should be a permutation of
-            ``grid.coordinates``, eg ``order="rtz"`` has the first axis of the data
-            correspond to different rho coordinates, the second axis to different
-            theta, etc. ``order="trz"`` would have the first axis correspond to theta,
-            and so on.
+            Order of axes for input data. Must be a permutation of ``self.coordinates``,
+            including underscores for unused coordinates. e.g. ``order="rtz"`` has the
+            first axis of the data correspond to different rho coordinates, the second
+            axis to different theta, etc. ``order="trz"`` would have the first axis
+            correspond to theta, and so on.
 
         Returns
         -------

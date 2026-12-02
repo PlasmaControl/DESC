@@ -88,6 +88,7 @@ class LinearGridCurve(AbstractGridCurve):
         Grid resolution, for coordinate s.
     NFP : int
         Number of field periods (Default = 1).
+        NFP > 1 is only sensical for curves with s = phi.
     endpoint : bool
         If True, s=0 is duplicated after a full period.
         Should be False for use with FFT. (Default = False).
@@ -145,6 +146,7 @@ class LinearGridCurve(AbstractGridCurve):
             Grid resolution.
         NFP : int
             Number of field periods (Default = 1).
+            NFP > 1 is only sensical for curves with s = phi.
         endpoint : bool
             If True, s=0 is duplicated after a full period.
             Should be False for use with FFT. (Default = False).
@@ -195,6 +197,7 @@ class LinearGridCurve(AbstractGridCurve):
             New grid resolution, for coordinate s.
         NFP : int
             New number of field periods.
+            NFP > 1 is only sensical for curves with s = phi.
 
         """
         if NFP is None:
@@ -244,6 +247,7 @@ class CustomGridCurve(AbstractGridCurve):
         Quadrature weights for each node.
     NFP : int
         Number of field periods (Default = 1).
+        NFP > 1 is only sensical for curves with s = phi.
     sort : bool
         Whether to sort the nodes.
     jitable : bool

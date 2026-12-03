@@ -39,6 +39,14 @@ class AbstractGridFlux(AbstractGrid):
         self._NFP = int(self._NFP)
 
         # backwards compatibility
+        (
+            self._unique_x0_idx,
+            self._inverse_x0_idx,
+            self._unique_x1_idx,
+            self._inverse_x1_idx,
+            self._unique_x2_idx,
+            self._inverse_x2_idx,
+        ) = self._find_unique_inverse_nodes()
         if hasattr(self, "_unique_rho_idx"):
             self._unique_x0_idx = self._unique_rho_idx
             del self._unique_rho_idx
@@ -63,6 +71,12 @@ class AbstractGridFlux(AbstractGrid):
         if hasattr(self, "_inverse_zeta_idx"):
             self._inverse_x2_idx = self._inverse_zeta_idx
             del self._inverse_zeta_idx
+        if hasattr(self, "_fft_poloidal"):
+            self._fft_x1 = self._fft_poloidal
+            del self._fft_poloidal
+        if hasattr(self, "_fft_toroidal"):
+            self._fft_x2 = self._fft_toroidal
+            del self._fft_toroidal
 
     def _enforce_symmetry(self):
         """Remove unnecessary nodes assuming poloidal symmetry.

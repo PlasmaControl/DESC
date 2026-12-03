@@ -27,6 +27,7 @@ from desc.geometry import Curve, FourierRZToroidalSurface
 from desc.grid import (
     AbstractGridFlux,
     CustomGridFlux,
+    CustomGridToroidalSurface,
     LinearGridCurve,
     LinearGridFlux,
     LinearGridToroidalSurface,
@@ -481,16 +482,20 @@ def _compute_Bn(
         source_grid = LinearGridFlux(
             M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP, sym=False, endpoint=False
         )
-    # compute_Bnormal requires a LinearGridToroidalSurface
-    surf_eval_grid = LinearGridToroidalSurface(
-        theta=eval_grid.nodes[eval_grid.unique_x1_idx, 1],
-        zeta=eval_grid.nodes[eval_grid.unique_x2_idx, 2],
-        NFP=eval_grid.NFP,
-        sym=eval_grid.sym,
-        endpoint=eval_grid.endpoint,
-    )
-    np.testing.assert_allclose(surf_eval_grid.nodes[:, 1:], eval_grid.nodes[:, 1:])
-    np.testing.assert_allclose(surf_eval_grid.weights, eval_grid.weights)
+    # compute_Bnormal requires a ToroidalSurface grid
+    if isinstance(eval_grid, LinearGridFlux):
+        surf_eval_grid = LinearGridToroidalSurface(
+            theta=eval_grid.nodes[eval_grid.unique_x1_idx, 1],
+            zeta=eval_grid.nodes[eval_grid.unique_x2_idx, 2],
+            NFP=eval_grid.NFP,
+            sym=eval_grid.sym,
+            endpoint=eval_grid.endpoint,
+        )
+    else:
+        weights = eval_grid.weights if hasattr(eval_grid, "weights") else None
+        surf_eval_grid = CustomGridToroidalSurface(
+            nodes=eval_grid.nodes[:, 1:], weights=weights, NFP=eval_grid.NFP
+        )
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

@@ -383,7 +383,7 @@ class TestProfiles:
         np.testing.assert_array_equal(p.params, [1, 2, 4])  # original unchanged
 
         # derivative with respect to the scale factor
-        grid = LinearGrid(L=5)
+        grid = LinearGridFlux(L=5)
         p = TwoPowerProfile(params=[1.0, 2.0, 1.0])
         df = jax.grad(lambda c: (c * p).compute(grid).sum())(2.0)
         np.testing.assert_allclose(df, p.compute(grid).sum())

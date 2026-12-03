@@ -14,6 +14,7 @@ from desc.compute.utils import _compute as compute_fun
 from desc.derivatives import Derivative
 from desc.geometry import FourierRZToroidalSurface
 from desc.grid import (
+    CustomGridFlux,
     CustomGridToroidalSurface,
     LinearGridFlux,
     LinearGridToroidalSurface,
@@ -1404,25 +1405,20 @@ def solve_regularized_surface_current(  # noqa: C901 fxn too complex
         )
     if eval_grid is None:
         eval_grid = LinearGridToroidalSurface(M=eq.M_grid, N=eq.N_grid, NFP=int(eq.NFP))
-    # Equilibrium.compute requires a LinearGridFlux
-    flux_eval_grid = LinearGridFlux(
-        rho=1.0,
-        theta=eval_grid.nodes[eval_grid.unique_theta_idx, 1],
-        zeta=eval_grid.nodes[eval_grid.unique_zeta_idx, 2],
-        NFP=eval_grid.NFP,
-        sym=eval_grid.sym,
-        endpoint=eval_grid.endpoint,
-    )
-    np.testing.assert_allclose(
-        flux_eval_grid.nodes[:, 1:],
-        eval_grid.nodes[:, 1:],
-        err_msg="flux_eval_grid does not have the same nodes as eval_grid",
-    )
-    np.testing.assert_allclose(
-        flux_eval_grid.weights,
-        eval_grid.weights,
-        err_msg="flux_eval_grid does not have the same weights as eval_grid",
-    )
+    # Equilibrium.compute requires a Flux grid
+    if isinstance(eval_grid, LinearGridToroidalSurface):
+        flux_eval_grid = LinearGridFlux(
+            rho=1.0,
+            theta=eval_grid.nodes[eval_grid.unique_theta_idx, 1],
+            zeta=eval_grid.nodes[eval_grid.unique_zeta_idx, 2],
+            NFP=eval_grid.NFP,
+            sym=eval_grid.sym,
+            endpoint=eval_grid.endpoint,
+        )
+    else:
+        nodes = np.hstack([np.ones((eval_grid.num_nodes, 1)), eval_grid.nodes[:, 1:]])
+        weights = eval_grid.weights if hasattr(eval_grid, "weights") else None
+        flux_eval_grid = CustomGridFlux(nodes=nodes, weights=weights, NFP=eval_grid.NFP)
 
     B_eq_surf = eq.compute("|B|", flux_eval_grid)["|B|"]
     # just need it for normalization, so do a simple mean

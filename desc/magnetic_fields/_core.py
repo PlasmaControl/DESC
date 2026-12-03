@@ -32,7 +32,12 @@ from desc.compute import compute as compute_fun
 from desc.compute.utils import get_params, get_transforms
 from desc.derivatives import Derivative
 from desc.equilibrium import EquilibriaFamily, Equilibrium
-from desc.grid import AbstractGridFlux, LinearGridFlux, LinearGridToroidalSurface
+from desc.grid import (
+    AbstractGridFlux,
+    CustomGridFlux,
+    LinearGridFlux,
+    LinearGridToroidalSurface,
+)
 from desc.integrals import compute_B_plasma
 from desc.io import IOAble
 from desc.optimizable import Optimizable, OptimizableCollection, optimizable_parameter
@@ -447,25 +452,24 @@ class _MagneticField(IOAble, ABC):
         Bnormal = dot(B, data["n_rho"])
 
         if calc_Bplasma:
-            # compute_B_plasma requires a LinearGridFlux
-            flux_eval_grid = LinearGridFlux(
-                rho=1.0,
-                theta=eval_grid.nodes[eval_grid.unique_theta_idx, 1],
-                zeta=eval_grid.nodes[eval_grid.unique_zeta_idx, 2],
-                NFP=eval_grid.NFP,
-                sym=eval_grid.sym,
-                endpoint=eval_grid.endpoint,
-            )
-            np.testing.assert_allclose(
-                flux_eval_grid.nodes[:, 1:],
-                eval_grid.nodes[:, 1:],
-                err_msg="flux_eval_grid does not have the same nodes as eval_grid",
-            )
-            np.testing.assert_allclose(
-                flux_eval_grid.weights,
-                eval_grid.weights,
-                err_msg="flux_eval_grid does not have the same weights as eval_grid",
-            )
+            # compute_B_plasma requires a Flux grid
+            if isinstance(eval_grid, LinearGridToroidalSurface):
+                flux_eval_grid = LinearGridFlux(
+                    rho=1.0,
+                    theta=eval_grid.nodes[eval_grid.unique_theta_idx, 1],
+                    zeta=eval_grid.nodes[eval_grid.unique_zeta_idx, 2],
+                    NFP=eval_grid.NFP,
+                    sym=eval_grid.sym,
+                    endpoint=eval_grid.endpoint,
+                )
+            else:
+                nodes = np.hstack(
+                    [np.ones((eval_grid.num_nodes, 1)), eval_grid.nodes[:, 1:]]
+                )
+                weights = eval_grid.weights if hasattr(eval_grid, "weights") else None
+                flux_eval_grid = CustomGridFlux(
+                    nodes=nodes, weights=weights, NFP=eval_grid.NFP
+                )
             Bnormal += compute_B_plasma(
                 eq,
                 flux_eval_grid,

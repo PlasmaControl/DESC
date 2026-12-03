@@ -1325,17 +1325,25 @@ class MeanCurvature(_Objective):
 
         """
         eq = self.things[0]
-        if self._grid is None:
-            grid = LinearGridFlux(  # getattr statements in case a surface is passed in
-                M=getattr(eq, "M_grid", eq.M * 2),
-                N=getattr(eq, "N_grid", eq.N * 2),
-                NFP=eq.NFP,
-                sym=eq.sym,
+        if hasattr(eq, "L_grid"):  # Equilibrium
+            if self._grid is None:
+                grid = LinearGridFlux(M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP, sym=eq.sym)
+            else:
+                grid = self._grid
+            errorif_wrong_grid(grid, AbstractGridFlux)
+        else:  # FourierRZToroidalSurface
+            if self._grid is None:
+                grid = LinearGridToroidalSurface(
+                    M=eq.M * 2, N=eq.N * 2, NFP=eq.NFP, sym=eq.sym
+                )
+            else:
+                grid = self._grid
+            warnif(
+                not isinstance(grid, AbstractGridToroidalSurface),
+                FutureWarning,
+                msg=f"Type {type(grid)} for argument grid is deprecated, "
+                + "an AbstractGridToroidalSurface will be required in the future.",
             )
-        else:
-            grid = self._grid
-
-        errorif_wrong_grid(grid, AbstractGridFlux)
 
         self._dim_f = grid.num_nodes
         self._data_keys = ["curvature_H_rho"]
@@ -1467,17 +1475,25 @@ class PrincipalCurvature(_Objective):
 
         """
         eq = self.things[0]
-        if self._grid is None:
-            grid = LinearGridFlux(  # getattr statements in case a surface is passed in
-                M=getattr(eq, "M_grid", eq.M * 2),
-                N=getattr(eq, "N_grid", eq.N * 2),
-                NFP=eq.NFP,
-                sym=eq.sym,
+        if hasattr(eq, "L_grid"):  # Equilibrium
+            if self._grid is None:
+                grid = LinearGridFlux(M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP, sym=eq.sym)
+            else:
+                grid = self._grid
+            errorif_wrong_grid(grid, AbstractGridFlux)
+        else:  # FourierRZToroidalSurface
+            if self._grid is None:
+                grid = LinearGridToroidalSurface(
+                    M=eq.M * 2, N=eq.N * 2, NFP=eq.NFP, sym=eq.sym
+                )
+            else:
+                grid = self._grid
+            warnif(
+                not isinstance(grid, AbstractGridToroidalSurface),
+                FutureWarning,
+                msg=f"Type {type(grid)} for argument grid is deprecated, "
+                + "an AbstractGridToroidalSurface will be required in the future.",
             )
-        else:
-            grid = self._grid
-
-        errorif_wrong_grid(grid, AbstractGridFlux)
 
         self._dim_f = grid.num_nodes
         self._data_keys = ["curvature_k1_rho", "curvature_k2_rho"]

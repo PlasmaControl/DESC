@@ -23,7 +23,7 @@ from desc.compute import data_index, get_transforms
 from desc.compute.utils import _parse_parameterization
 from desc.equilibrium import Equilibrium
 from desc.equilibrium.coords import map_coordinates
-from desc.geometry import Curve, FourierRZToroidalSurface
+from desc.geometry import Curve, FourierRZToroidalSurface, ZernikeRZToroidalSection
 from desc.grid import (
     AbstractGridFlux,
     CustomGridFlux,
@@ -330,7 +330,11 @@ def _get_grid(thing, **kwargs):
             if key not in cls_args:
                 del grid_args[key]
         grid = LinearGridToroidalSurface(**grid_args)
-    elif isinstance(thing, Equilibrium) or isinstance(thing, OmnigenousField):
+    elif (
+        isinstance(thing, Equilibrium)
+        or isinstance(thing, OmnigenousField)
+        or isinstance(thing, ZernikeRZToroidalSection)
+    ):
         sig = inspect.signature(LinearGridFlux.__init__)
         cls_args = list(sig.parameters.keys())
         for key in list(grid_args.keys()):

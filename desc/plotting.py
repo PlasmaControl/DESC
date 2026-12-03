@@ -454,7 +454,19 @@ def _compute_Bn(
     theta_endpoint = zeta_endpoint = False
 
     if plot_grid.fft_x1 and plot_grid.fft_x2:
-        source_grid = eval_grid = plot_grid
+        eval_grid = plot_grid
+        # source_grid must be a Flux grid
+        if isinstance(plot_grid, LinearGridFlux):
+            source_grid = plot_grid
+        else:
+            source_grid = LinearGridFlux(
+                rho=1.0,
+                theta=plot_grid.nodes[plot_grid.unique_theta_idx, 1],
+                zeta=plot_grid.nodes[plot_grid.unique_zeta_idx, 2],
+                NFP=plot_grid.NFP,
+                sym=plot_grid.sym,
+                endpoint=plot_grid.endpoint,
+            )
     # often plot_grid is still linearly spaced but includes endpoints. In that case
     # make a temp grid that just leaves out the endpoint so we can FFT
     elif (

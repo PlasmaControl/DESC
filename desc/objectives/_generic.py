@@ -15,11 +15,12 @@ from desc.backend import (
 from desc.compute import data_index
 from desc.compute.utils import _compute as compute_fun
 from desc.compute.utils import _parse_parameterization, get_profiles, get_transforms
-from desc.grid import QuadratureGridFlux
+from desc.grid import AbstractGridFlux, QuadratureGridFlux
 from desc.optimizable import OptimizableCollection
 from desc.utils import (
     broadcast_tree,
     errorif,
+    errorif_wrong_grid,
     getsource,
     jaxify,
     parse_argname_change,
@@ -333,6 +334,9 @@ class GenericObjective(_Objective):
             )
         else:
             grid = self._grid
+        # TODO: check grids for other thing types
+        if self._p == "desc.equilibrium.equilibrium.Equilibrium":
+            errorif_wrong_grid(grid, AbstractGridFlux)
 
         if data_index[self._p][self.f]["dim"] == 0:
             self._dim_f = 1

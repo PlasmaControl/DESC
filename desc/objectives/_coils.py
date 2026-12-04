@@ -12,6 +12,7 @@ from desc.compute.utils import _compute as compute_fun
 from desc.grid import (
     AbstractGrid,
     AbstractGridCurve,
+    AbstractGridFlux,
     AbstractGridToroidalSurface,
     LinearGridCurve,
     LinearGridFlux,
@@ -23,6 +24,7 @@ from desc.utils import (
     broadcast_tree,
     copy_rpz_periods,
     errorif,
+    errorif_wrong_grid,
     rpz2xyz,
     safenorm,
     setdefault,
@@ -1688,7 +1690,6 @@ class QuadraticFlux(_Objective):
         *,
         bs_chunk_size=None,
         B_plasma_chunk_size=None,
-        **kwargs,
     ):
         from desc.geometry import FourierRZToroidalSurface
 
@@ -1739,8 +1740,8 @@ class QuadraticFlux(_Objective):
                 rho=np.array([1.0]), M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP, sym=False
             )
             self._eval_grid = eval_grid
-        else:
-            eval_grid = self._eval_grid
+        eval_grid = self._eval_grid
+        errorif_wrong_grid(eval_grid, AbstractGridFlux, msg_arg="eval_grid")
 
         self._data_keys = ["R", "Z", "n_rho", "phi", "|e_theta x e_zeta|"]
 
@@ -1949,8 +1950,8 @@ class SurfaceQuadraticFlux(_Objective):
                 sym=False,
             )
             self._eval_grid = eval_grid
-        else:
-            eval_grid = self._eval_grid
+        eval_grid = self._eval_grid
+        errorif_wrong_grid(eval_grid, AbstractGridToroidalSurface, msg_arg="eval_grid")
 
         self._data_keys = ["R", "Z", "n_rho", "phi", "|e_theta x e_zeta|"]
 
@@ -2188,6 +2189,7 @@ class ToroidalFlux(_Objective):
                 "calculated from the field, however the field cannot calculate "
                 f"the vector potential, encountered error {e}",
             )
+
         if self._eval_grid is None:
             eval_grid = LinearGridFlux(
                 L=eq.L_grid if not self._use_vector_potential else 0,
@@ -2197,6 +2199,7 @@ class ToroidalFlux(_Objective):
             )
             self._eval_grid = eval_grid
         eval_grid = self._eval_grid
+        errorif_wrong_grid(eval_grid, AbstractGridFlux, msg_arg="eval_grid")
 
         errorif(
             not np.allclose(eval_grid.nodes[:, 2], eval_grid.nodes[0, 2]),

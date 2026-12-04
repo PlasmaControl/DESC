@@ -172,7 +172,7 @@ class LinearGridCurve(AbstractGridCurve):
         ss, ds, self._fft_x2 = _create_linear_nodes(N, s, s_period, endpoint, NFP=NFP)
 
         _ = np.zeros(1)
-        d_ = np.zeros_like(_)
+        d_ = np.ones_like(_)
 
         self._endpoint = (
             (ss.size > 1)

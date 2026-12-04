@@ -94,12 +94,13 @@ class AbstractGrid(IOAble, ABC):
             if period < np.inf:
                 nodes = put(nodes, Index[:, k], nodes[:, k] % period)
         # reduce weights for duplicated nodes
+        dims = 3 - self.coordinates.count("_")  # number of grid dimensions
         _, inverse, counts = np.unique(
             nodes, axis=0, return_inverse=True, return_counts=True
         )
         duplicates = counts[inverse]
         temp_spacing = self.spacing.copy()
-        temp_spacing = (temp_spacing.T / duplicates ** (1 / 3)).T
+        temp_spacing = (temp_spacing.T / duplicates ** (1 / dims)).T
         # scale weights sum to full volume
         dx0 = self.bounds[0][1] - self.bounds[0][0]
         dx1 = self.bounds[1][1] - self.bounds[1][0]
@@ -108,7 +109,7 @@ class AbstractGrid(IOAble, ABC):
         volume = np.prod(dxs[np.nonzero(dxs)])
         temp_spacing[:, np.where(dxs == 0)] = 1
         if temp_spacing.prod(axis=1).sum() and np.abs(volume) < np.inf:
-            temp_spacing *= (volume / temp_spacing.prod(axis=1).sum()) ** (1 / 3)
+            temp_spacing *= (volume / temp_spacing.prod(axis=1).sum()) ** (1 / dims)
         weights = temp_spacing.prod(axis=1)
 
         # Spacing is the differential element used for integration over surfaces.

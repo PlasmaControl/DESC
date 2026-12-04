@@ -5,7 +5,12 @@ https://desc-docs.readthedocs.io/en/latest/notebooks/dev_guide/grid.html.
 """
 
 from desc.backend import cond, fori_loop, jnp, put
-from desc.grid import ConcentricGridFlux, LinearGridFlux
+from desc.grid import (
+    ConcentricGridFlux,
+    LinearGridCurve,
+    LinearGridFlux,
+    LinearGridToroidalSurface,
+)
 from desc.utils import errorif, safediv, warnif
 
 # TODO (#1389): Make the surface integral stuff objects with a callable method instead
@@ -46,10 +51,19 @@ def _get_grid_surface(grid, surface_label):
         has_endpoint_dupe = False
     elif surface_label == "x1":
         spacing = grid.spacing[:, [0, 2]]
-        has_endpoint_dupe = isinstance(grid, LinearGridFlux) and grid._poloidal_endpoint
+        has_endpoint_dupe = (
+            isinstance(grid, LinearGridFlux)
+            or isinstance(grid, LinearGridToroidalSurface)
+        ) and grid._poloidal_endpoint
     else:
         spacing = grid.spacing[:, :2]
-        has_endpoint_dupe = isinstance(grid, LinearGridFlux) and grid._toroidal_endpoint
+        has_endpoint_dupe = (
+            (
+                isinstance(grid, LinearGridFlux)
+                or isinstance(grid, LinearGridToroidalSurface)
+            )
+            and grid._toroidal_endpoint
+        ) or (isinstance(grid, LinearGridCurve) and grid.endpoint)
     has_idx = hasattr(grid, f"num_x{surface_label_axis}") and hasattr(
         grid, f"_inverse_x{surface_label_axis}_idx"
     )

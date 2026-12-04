@@ -1442,6 +1442,7 @@ class TestObjectiveFunction:
             np.testing.assert_allclose(f, mindist, rtol=5e-2, atol=1e-3)
 
         plasma_grid = LinearGridFlux(M=4, zeta=16)
+        surface_grid = LinearGridToroidalSurface(M=4, zeta=16)
         coil_grid = LinearGridCurve(N=8)
 
         # planar toroidal coils without symmetry, around fixed circular tokamak
@@ -1469,7 +1470,7 @@ class TestObjectiveFunction:
             eq.surface,
             coils,
             offset,
-            plasma_grid=plasma_grid,
+            plasma_grid=surface_grid,
             coil_grid=coil_grid,
             eq_fixed=True,
         )
@@ -1502,7 +1503,7 @@ class TestObjectiveFunction:
             eq.surface,
             coils,
             offset,
-            plasma_grid=plasma_grid,
+            plasma_grid=surface_grid,
             coil_grid=coil_grid,
             eq_fixed=False,
         )
@@ -1635,6 +1636,7 @@ class TestObjectiveFunction:
             np.testing.assert_allclose(f_max, maxdist, rtol=5e-2, atol=1e-3)
 
         plasma_grid = LinearGridFlux(M=8, zeta=16)
+        surface_grid = LinearGridToroidalSurface(M=8, zeta=16)
         coil_grid = LinearGridCurve(N=32)
 
         # planar toroidal coils without symmetry, around fixed circular tokamak
@@ -1668,7 +1670,7 @@ class TestObjectiveFunction:
             coils,
             offset - shift,
             offset + shift,
-            plasma_grid=plasma_grid,
+            plasma_grid=surface_grid,
             coil_grid=coil_grid,
             eq_fixed=True,
         )
@@ -1706,7 +1708,7 @@ class TestObjectiveFunction:
             coils,
             offset - shift,
             offset + shift,
-            plasma_grid=plasma_grid,
+            plasma_grid=surface_grid,
             coil_grid=coil_grid,
             eq_fixed=False,
         )
@@ -3787,27 +3789,7 @@ class TestComputeScalarResolution:
         np.testing.assert_allclose(f, f[-1], rtol=5e-2)
 
     @pytest.mark.regression
-    def test_compute_scalar_resolution_toroidal_flux_A(self):
-        """ToroidalFlux."""
-        ext_field = ToroidalMagneticField(1, 1)
-        eq = get("precise_QA")
-        with pytest.warns(UserWarning, match="Reducing radial"):
-            eq.change_resolution(4, 4, 4, 8, 8, 8)
-
-        f = np.zeros_like(self.res_array, dtype=float)
-        for i, res in enumerate(self.res_array):
-            eq.change_resolution(
-                L_grid=int(eq.L * res), M_grid=int(eq.M * res), N_grid=int(eq.N * res)
-            )
-            obj = ObjectiveFunction(
-                ToroidalFlux(eq, ext_field, eq_fixed=True), use_jit=False
-            )
-            obj.build(verbose=0)
-            f[i] = obj.compute_scalar(obj.x())
-        np.testing.assert_allclose(f, f[-1], rtol=5e-2)
-
-    @pytest.mark.regression
-    def test_compute_scalar_resolution_toroidal_flux_B(self):
+    def test_compute_scalar_resolution_toroidal_flux(self):
         """ToroidalFlux."""
         ext_field = ToroidalMagneticField(1, 1)
         eq = get("precise_QA")

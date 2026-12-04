@@ -1914,7 +1914,6 @@ class SurfaceQuadraticFlux(_Objective):
         jac_chunk_size=None,
         *,
         bs_chunk_size=None,
-        **kwargs,
     ):
         if target is None and bounds is None:
             target = 0
@@ -2136,7 +2135,6 @@ class ToroidalFlux(_Objective):
         jac_chunk_size=None,
         *,
         bs_chunk_size=None,
-        **kwargs,
     ):
         if target is None and bounds is None:
             target = 1.0 if not hasattr(eq, "Psi") else eq.Psi
@@ -2201,7 +2199,10 @@ class ToroidalFlux(_Objective):
         if hasattr(eq, "L_grid"):  # Equilibrium
             if self._eval_grid is None:
                 eval_grid = LinearGridFlux(
-                    L=eq.L_grid, M=eq.M_grid, zeta=np.array([0.0]), NFP=eq.NFP
+                    L=eq.L_grid if not self._use_vector_potential else 0,
+                    M=eq.M_grid,
+                    zeta=np.array([0.0]),
+                    NFP=eq.NFP,
                 )
                 self._eval_grid = eval_grid
             eval_grid = self._eval_grid

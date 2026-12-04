@@ -100,7 +100,7 @@ class LinearGridCurve(AbstractGridCurve):
         due to sorting and/or modding to the periodicity of the coordinate bounds.
     """
 
-    _io_attrs_ = AbstractGridCurve._io_attrs_ + ["_endpoint"]
+    _io_attrs_ = AbstractGridCurve._io_attrs_ + ["_x2_endpoint", "_endpoint"]
 
     _static_attrs = AbstractGridCurve._static_attrs + ["_endpoint"]
 
@@ -119,6 +119,7 @@ class LinearGridCurve(AbstractGridCurve):
         self._fft_x1 = False
         self._fft_x2 = False
         self._can_fft2 = not endpoint
+        self._x2_endpoint = False
 
         self._nodes, self._spacing = self._create_nodes(
             N=N, NFP=NFP, endpoint=endpoint, s=s
@@ -174,11 +175,12 @@ class LinearGridCurve(AbstractGridCurve):
         _ = np.zeros(1)
         d_ = np.ones_like(_)
 
-        self._endpoint = (
+        self._x2_endpoint = (
             (ss.size > 1)
             and np.isclose(ss[0], 0, atol=1e-12)
             and np.isclose(ss[-1], s_period, atol=1e-12)
         )
+        self._endpoint = self._x2_endpoint
         self._can_fft2 = not self._endpoint
 
         _, _, ss = map(np.ravel, np.meshgrid(_, _, ss, indexing="ij"))

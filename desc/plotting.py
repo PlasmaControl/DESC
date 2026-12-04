@@ -478,10 +478,10 @@ def _compute_Bn(
         and islinspaced(plot_grid.nodes[plot_grid.unique_theta_idx, 1])
         and islinspaced(plot_grid.nodes[plot_grid.unique_zeta_idx, 2])
     ):
-        if plot_grid._poloidal_endpoint:
+        if plot_grid._x1_endpoint:
             theta_endpoint = True
             theta = plot_grid.nodes[plot_grid.unique_theta_idx[0:-1], 1]
-        if plot_grid._toroidal_endpoint:
+        if plot_grid._x2_endpoint:
             zeta_endpoint = True
             zeta = plot_grid.nodes[plot_grid.unique_zeta_idx[0:-1], 2]
         vc_grid = LinearGridFlux(

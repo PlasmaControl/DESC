@@ -54,16 +54,14 @@ def _get_grid_surface(grid, surface_label):
         has_endpoint_dupe = (
             isinstance(grid, LinearGridFlux)
             or isinstance(grid, LinearGridToroidalSurface)
-        ) and grid._poloidal_endpoint
+        ) and grid._x1_endpoint
     else:
         spacing = grid.spacing[:, :2]
         has_endpoint_dupe = (
-            (
-                isinstance(grid, LinearGridFlux)
-                or isinstance(grid, LinearGridToroidalSurface)
-            )
-            and grid._toroidal_endpoint
-        ) or (isinstance(grid, LinearGridCurve) and grid.endpoint)
+            isinstance(grid, LinearGridFlux)
+            or isinstance(grid, LinearGridToroidalSurface)
+            or isinstance(grid, LinearGridCurve)
+        ) and grid._x2_endpoint
     has_idx = hasattr(grid, f"num_x{surface_label_axis}") and hasattr(
         grid, f"_inverse_x{surface_label_axis}_idx"
     )

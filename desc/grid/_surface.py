@@ -180,8 +180,8 @@ class LinearGridToroidalSurface(AbstractGridToroidalSurface):
 
     _io_attrs_ = AbstractGridToroidalSurface._io_attrs_ + [
         "_endpoint",
-        "_poloidal_endpoint",
-        "_toroidal_endpoint",
+        "_x1_endpoint",
+        "_x2_endpoint",
     ]
 
     _static_attrs = AbstractGridToroidalSurface._static_attrs + ["_endpoint"]
@@ -208,8 +208,8 @@ class LinearGridToroidalSurface(AbstractGridToroidalSurface):
         self._fft_x1 = False
         self._fft_x2 = False
         self._can_fft2 = not sym and not endpoint
-        self._poloidal_endpoint = False
-        self._toroidal_endpoint = False
+        self._x1_endpoint = False
+        self._x2_endpoint = False
 
         self._nodes, self._spacing = self._create_nodes(
             M=M,
@@ -294,29 +294,26 @@ class LinearGridToroidalSurface(AbstractGridToroidalSurface):
             N, zeta, zeta_period, endpoint, NFP=NFP
         )
 
-        self._poloidal_endpoint = (
-            t.size > 0
-            and np.isclose(t[0], 0, atol=1e-12)
-            and np.isclose(t[-1], theta_period, atol=1e-12)
-        )
-        self._toroidal_endpoint = (
-            z.size > 0
-            and np.isclose(z[0], 0, atol=1e-12)
-            and np.isclose(z[-1], zeta_period, atol=1e-12)
-        )
-
         _ = np.zeros(1)
         d_ = np.ones_like(_)
 
+        self._x1_endpoint = (
+            t.size > 1
+            and np.isclose(t[0], 0, atol=1e-12)
+            and np.isclose(t[-1], theta_period, atol=1e-12)
+        )
+        self._x2_endpoint = (
+            z.size > 1
+            and np.isclose(z[0], 0, atol=1e-12)
+            and np.isclose(z[-1], zeta_period, atol=1e-12)
+        )
         # if only one theta or one zeta point, can have endpoint=True if the other
         # coordinate is a full array
-        self._endpoint = (self._poloidal_endpoint or (t.size == 1 and z.size > 1)) and (
-            self._toroidal_endpoint or (z.size == 1 and t.size > 1)
+        self._endpoint = (self._x1_endpoint or (t.size == 1 and z.size > 1)) and (
+            self._x2_endpoint or (z.size == 1 and t.size > 1)
         )
         self._can_fft2 = (
-            self._can_fft2
-            and not self._poloidal_endpoint
-            and not self._toroidal_endpoint
+            self._can_fft2 and not self._x1_endpoint and not self._x2_endpoint
         )
 
         _, t, z = map(np.ravel, np.meshgrid(_, t, z, indexing="ij"))

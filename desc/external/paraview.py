@@ -24,7 +24,7 @@ except ImportError:
 from desc.coils import CoilSet, _Coil
 from desc.equilibrium import Equilibrium
 from desc.geometry import FourierRZToroidalSurface
-from desc.grid import LinearGridCurve, LinearGridFlux
+from desc.grid import LinearGridCurve, LinearGridFlux, LinearGridToroidalSurface
 
 
 def export_surface_to_paraview(
@@ -35,16 +35,15 @@ def export_surface_to_paraview(
     Parameters
     ----------
     obj : Equilibrium or FourierRZToroidalSurface
-        Object to be exported. Different flux surfaces of the Equilibrium
-        can be exported by supplying `rho`.
+        Object to be exported. Different flux surfaces of the Equilibrium can be
+        exported by supplying `rho`.
     filename : str
         Name for the saved file. The file extension will be `.vtk`.
     res : tuple, list
-        The resolution used to create the mesh. Must be in the form (Np, Nt),
-        number of points in poloidal and toroidal direction, respectively.
-        Default is (100, 100).
+        The resolution used to create the mesh. Must be in the form (Np, Nt), number of
+        points in poloidal and toroidal direction, respectively. Default is (100, 100).
     keys : list, optional
-        The names of the quantities to be computed on the grid points. Defaults to
+        The names of the quantities to be computed on the grid points. Defaults to an
         empty list.
     rho : float
         The flux surface to be exported if `obj` is an Equilibrium. Defaults to 1.
@@ -59,14 +58,16 @@ def export_surface_to_paraview(
         and add them to the mesh by `mesh['name'] = value`. Once the mesh is changed,
         the user has to save it again `mesh.save(filename)`.
     """
-    if not isinstance(obj, (Equilibrium, FourierRZToroidalSurface)):
+    Np, Nt = res
+    if isinstance(obj, Equilibrium):
+        grid = LinearGridFlux(rho=rho, theta=Np, zeta=Nt, NFP=1, endpoint=True)
+    elif isinstance(obj, FourierRZToroidalSurface):
+        grid = LinearGridToroidalSurface(theta=Np, zeta=Nt, NFP=1, endpoint=True)
+    else:
         raise ValueError(
             "This function only support Equilibrium or FourierRZToroidalSurface "
             f"objects but {type(obj)} is given."
         )
-
-    Np, Nt = res
-    grid = LinearGridFlux(rho=rho, theta=Np, zeta=Nt, NFP=1, endpoint=True)
 
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Unequal number of field")

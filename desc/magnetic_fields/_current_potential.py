@@ -980,8 +980,8 @@ class FourierCurrentPotentialField(_MagneticField, FourierRZToroidalSurface):
                 )
                 K = self.compute(
                     "K",
-                    grid=LinearGridToroidalSurface(
-                        theta=contour_theta[j][0], zeta=contour_zeta[j][0]
+                    grid=CustomGridToroidalSurface(
+                        jnp.array([[contour_theta[j][0], contour_zeta[j][0]]])
                     ),
                     basis="xyz",
                 )["K"]

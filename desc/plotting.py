@@ -1221,9 +1221,9 @@ def plot_3d(  # noqa : C901
         grid_kwargs = {"M": 50, "N": int(50 * eq.NFP), "NFP": 1, "endpoint": True}
         grid = _get_grid(eq, **grid_kwargs)
     assert (
-        isinstance(grid, LinearGridFlux)
+        isinstance(grid, LinearGridCurve)
+        or isinstance(grid, LinearGridFlux)
         or isinstance(grid, LinearGridToroidalSurface)
-        or isinstance(grid, LinearGridCurve)
     ), "grid must be a LinearGrid for 3d plotting"
     assert only1(
         grid.num_x0 == 1, grid.num_x1 == 1, grid.num_x2 == 1

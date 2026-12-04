@@ -253,7 +253,7 @@ def surface_integrals_map(grid, surface_label="x0", expand_out=True, tol=1e-14):
         unique_size, inverse_idx, spacing, has_endpoint_dupe, has_idx = (
             _get_grid_surface(grid, surface_label)
         )
-        spacing = jnp.prod(jnp.where(spacing == 0, 1, spacing), axis=1)  # nonzero prod
+        spacing = jnp.prod(spacing, axis=1)
 
         if has_idx:
             # The ith row of masks is True only at the indices which correspond to the

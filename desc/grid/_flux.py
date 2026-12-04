@@ -270,10 +270,11 @@ class AbstractGridFlux(AbstractGrid):
     @property
     def period(self):
         """Periodicity of coordinates."""
-        if self.coordinates[1] == "a":
-            return (np.inf, np.inf, np.inf)
-        else:
-            return (np.inf, 2 * np.pi, 2 * np.pi / self.NFP)
+        return (
+            np.inf,
+            np.inf if self.coordinates[1] == "a" else 2 * np.pi,
+            2 * np.pi / self.NFP,
+        )
 
     @property
     def num_rho(self):
@@ -1301,10 +1302,11 @@ class CustomGridFlux(AbstractGridFlux):
 
         """
         NFP = check_posint(NFP, "NFP", False)
-        if coordinates[1] == "a":
-            period = (np.inf, np.inf, 2 * np.pi / NFP)
-        else:
-            period = (np.inf, 2 * np.pi, 2 * np.pi / NFP)
+        period = (
+            np.inf,
+            np.inf if coordinates[1] == "a" else 2 * np.pi,
+            2 * np.pi / NFP,
+        )
 
         x0, x1, x2 = jnp.atleast_1d(*nodes)
         if spacing is None:

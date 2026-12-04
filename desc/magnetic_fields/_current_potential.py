@@ -1164,8 +1164,8 @@ def solve_regularized_surface_current(  # noqa: C901 fxn too complex
     current_helicity=(1, 0),
     vacuum=False,
     regularization_type="regcoil",
-    eval_grid=None,
     source_grid=None,
+    eval_grid=None,
     vc_source_grid=None,
     external_field=None,
     external_field_grid=None,
@@ -1247,15 +1247,15 @@ def solve_regularized_surface_current(  # noqa: C901 fxn too complex
         whether to use a simple regularization based off of just the single-valued
         part of Phi, or to use the full REGCOIL regularization penalizing | K | ^ 2.
         Defaults to ``"regcoil"``
-    eval_grid : LinearGridToroidalSurface, optional
-        Grid upon which to evaluate the normal field on the plasma surface,
-        and at which the normal field is minimized. Defaults to
-        ``LinearGridToroidalSurface(M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP)``.
     source_grid : LinearGridToroidalSurface, optional
         Source grid upon which to evaluate the surface current when calculating
         the normal field on the plasma surface. Defaults to
         ``LinearGridToroidalSurface(M=max(3 * current_potential_field.M_Phi, 30),
         N=max(3 * current_potential_field.N_Phi, 30), NFP=eq.NFP)``
+    eval_grid : LinearGridToroidalSurface, optional
+        Grid upon which to evaluate the normal field on the plasma surface,
+        and at which the normal field is minimized. Defaults to
+        ``LinearGridToroidalSurface(M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP)``.
     vc_source_grid : LinearGridFlux
         LinearGridFlux to use for the singular integral for the virtual casing
         principle to calculate the component of the normal field from the

@@ -47,7 +47,10 @@ __all__ = [
 
 def __getattr__(name):
     """Get new classes for deprecated names."""
-    if name == "Grid":
+    if name == "_Grid":
+        warnings.warn(FutureWarning("_Grid is deprecated, use AbstractGrid instead."))
+        return AbstractGrid
+    elif name == "Grid":
         warnings.warn(FutureWarning("Grid is deprecated, use CustomGridFlux instead."))
         return CustomGridFlux
     elif name == "LinearGrid":
@@ -69,3 +72,5 @@ def __getattr__(name):
             )
         )
         return QuadratureGridFlux
+    else:
+        raise AttributeError(f"Module {__name__!r} has no attribute {name!r}.")

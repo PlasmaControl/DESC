@@ -1229,17 +1229,27 @@ class PlasmaCoilSetDistanceBound(_Objective):
         else:
             eq = self.things[0]
             coil = self.things[1]
-        default_M = 2 * eq.M if not hasattr(eq, "_M_grid") else eq.M_grid
-        default_N = 2 * eq.N if not hasattr(eq, "_M_grid") else eq.N_grid
-        plasma_grid = self._plasma_grid or LinearGridFlux(
-            M=default_M, N=default_N, NFP=eq.NFP
-        )
+
+        if hasattr(eq, "L_grid"):  # Equilibrium
+            if self._plasma_grid is None:
+                plasma_grid = LinearGridFlux(M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP)
+            else:
+                plasma_grid = self._plasma_grid
+            errorif_wrong_grid(plasma_grid, AbstractGridFlux)
+        else:  # FourierRZToroidalSurface
+            if self._plasma_grid is None:
+                plasma_grid = LinearGridToroidalSurface(
+                    M=eq.M * 2, N=eq.N * 2, NFP=eq.NFP
+                )
+            else:
+                plasma_grid = self._plasma_grid
+            warnif(
+                not isinstance(plasma_grid, AbstractGridToroidalSurface),
+                FutureWarning,
+                msg=f"Type {type(plasma_grid)} for argument plasma_grid is deprecated, "
+                + "an AbstractGridToroidalSurface will be required in the future.",
+            )
         coil_grid = self._coil_grid or None
-        warnif(
-            not np.allclose(plasma_grid.nodes[:, 0], 1),
-            UserWarning,
-            "Plasma/Surface grid includes interior points, should be rho=1.",
-        )
 
         if self._mode == "bound":
             self._dim_f = 2 * coil.num_coils
@@ -2171,8 +2181,6 @@ class ToroidalFlux(_Objective):
             Level of output.
 
         """
-        from desc.geometry import FourierRZToroidalSurface
-
         eq = self._eq
         self._use_vector_potential = True
         try:
@@ -2182,7 +2190,7 @@ class ToroidalFlux(_Objective):
         except (NotImplementedError, ValueError) as e:
             self._use_vector_potential = False
             errorif(
-                isinstance(eq, FourierRZToroidalSurface)
+                not hasattr(eq, "L_grid")  # FourierRZToroidalSurface
                 and not self._use_vector_potential,
                 ValueError,
                 "Targeting a QFM surface requires the vector potential to be "
@@ -2190,25 +2198,36 @@ class ToroidalFlux(_Objective):
                 f"the vector potential, encountered error {e}",
             )
 
-        if self._eval_grid is None:
-            eval_grid = LinearGridFlux(
-                L=eq.L_grid if not self._use_vector_potential else 0,
-                M=eq.M_grid if hasattr(eq, "M_grid") else 3 * eq.M,
-                zeta=jnp.array(0.0),
-                NFP=eq.NFP,
+        if hasattr(eq, "L_grid"):  # Equilibrium
+            if self._eval_grid is None:
+                eval_grid = LinearGridFlux(
+                    L=eq.L_grid, M=eq.M_grid, zeta=np.array([0.0]), NFP=eq.NFP
+                )
+                self._eval_grid = eval_grid
+            eval_grid = self._eval_grid
+            errorif_wrong_grid(eval_grid, AbstractGridFlux)
+        else:  # FourierRZToroidalSurface
+            if self._eval_grid is None:
+                eval_grid = LinearGridToroidalSurface(
+                    M=eq.M * 3, zeta=np.array([0.0]), NFP=eq.NFP
+                )
+                self._eval_grid = eval_grid
+            eval_grid = self._eval_grid
+            warnif(
+                not isinstance(eval_grid, AbstractGridToroidalSurface),
+                FutureWarning,
+                msg=f"Type {type(eval_grid)} for argument eval_grid is deprecated, "
+                + "an AbstractGridToroidalSurface will be required in the future.",
             )
-            self._eval_grid = eval_grid
-        eval_grid = self._eval_grid
-        errorif_wrong_grid(eval_grid, AbstractGridFlux, msg_arg="eval_grid")
-
         errorif(
             not np.allclose(eval_grid.nodes[:, 2], eval_grid.nodes[0, 2]),
             ValueError,
             "Evaluation grid should be at constant zeta",
         )
+
         if self._normalize:
             self._normalization = 1.0 if not hasattr(eq, "Psi") else eq.Psi
-        if not isinstance(eq, FourierRZToroidalSurface):
+        if hasattr(eq, "L_grid"):  # Equilibrium
             # ensure vacuum eq, as is unneeded for finite beta
             pres = np.max(np.abs(eq.compute("p")["p"]))
             curr = np.max(np.abs(eq.compute("current")["current"]))

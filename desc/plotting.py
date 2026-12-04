@@ -450,6 +450,11 @@ def _compute_Bn(
         ValueError,
         "If B*n is entered as the variable to plot, a magnetic field must be provided.",
     )
+    errorif(
+        not np.all(np.isclose(plot_grid.nodes[:, 0], 1)),
+        ValueError,
+        "If B*n is entered as the variable to plot, the grid nodes must be at rho=1.",
+    )
 
     theta_endpoint = zeta_endpoint = False
 
@@ -1215,6 +1220,11 @@ def plot_3d(  # noqa : C901
     if grid is None:
         grid_kwargs = {"M": 50, "N": int(50 * eq.NFP), "NFP": 1, "endpoint": True}
         grid = _get_grid(eq, **grid_kwargs)
+    assert (
+        isinstance(grid, LinearGridFlux)
+        or isinstance(grid, LinearGridToroidalSurface)
+        or isinstance(grid, LinearGridCurve)
+    ), "grid must be a LinearGrid for 3d plotting"
     assert only1(
         grid.num_x0 == 1, grid.num_x1 == 1, grid.num_x2 == 1
     ), "grid must be 2D"

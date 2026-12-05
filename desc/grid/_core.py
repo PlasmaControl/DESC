@@ -374,17 +374,17 @@ class AbstractGrid(IOAble, ABC):
     @property
     def L(self):
         """int: x0 coordinate resolution."""
-        return self.__dict__.setdefault("_L", 0)
+        return getattr(self, "_L", 0)
 
     @property
     def M(self):
         """int: x1 coordinate resolution."""
-        return self.__dict__.setdefault("_M", 0)
+        return getattr(self, "_M", 0)
 
     @property
     def N(self):
         """int: x2 coordinate resolution."""
-        return self.__dict__.setdefault("_N", 0)
+        return getattr(self, "_N", 0)
 
     @property
     def nodes(self):
@@ -527,7 +527,7 @@ class AbstractGrid(IOAble, ABC):
         the reshaped grid:
         nodes.reshape((num_x1, num_x0, num_x2, 3), order="F").
         """
-        return self.__dict__.setdefault("_is_meshgrid", False)
+        return getattr(self, "_is_meshgrid", False)
 
     @property
     def fft_x1(self):
@@ -550,8 +550,8 @@ class AbstractGrid(IOAble, ABC):
         Tensor product grid with uniformly spaced points in the x1 and x2 coordinates.
         """
         # TODO: GitHub issue 1243?
-        return self.__dict__.setdefault(
-            "_can_fft2", self.is_meshgrid and self.fft_x1 and self.fft_x2
+        return getattr(
+            self, "_can_fft2", self.is_meshgrid and self.fft_x1 and self.fft_x2
         )
 
 

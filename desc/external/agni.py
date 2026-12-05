@@ -314,8 +314,8 @@ class AgniStability(_Objective):
             coordinates="rtz",
             sort=False,
             jitable=True,
-            _unique_rho_idx=nodes["u_idx"],
-            _inverse_rho_idx=nodes["i_idx"],
+            _unique_x0_idx=nodes["u_idx"],
+            _inverse_x0_idx=nodes["i_idx"],
         )
         a = compute_fun(eq, ["a"], params, c["a_transforms"], c["a_profiles"])["a"]
         flux = compute_fun(

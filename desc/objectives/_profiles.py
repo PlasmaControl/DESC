@@ -4,8 +4,8 @@ import numpy as np
 
 from desc.compute.utils import _compute as compute_fun
 from desc.compute.utils import get_profiles, get_transforms
-from desc.grid import LinearGrid
-from desc.utils import Timer, warnif
+from desc.grid import AbstractGridFlux, LinearGridFlux
+from desc.utils import Timer, errorif_wrong_grid, warnif
 
 from .normalization import compute_scaling_factors
 from .objective_funs import _Objective, collect_docs
@@ -37,9 +37,9 @@ class Pressure(_Objective):
     ----------
     eq : Equilibrium
         Equilibrium that will be optimized to satisfy the Objective.
-    grid : Grid, optional
+    grid : AbstractGridFlux, optional
         Collocation grid containing the nodes to evaluate at.
-        Defaults to ``LinearGrid(L=eq.L_grid)``.
+        Defaults to ``LinearGridFlux(L=eq.L_grid)``.
 
     """
 
@@ -92,7 +92,7 @@ class Pressure(_Objective):
         """
         eq = self.things[0]
         if self._grid is None:
-            grid = LinearGrid(
+            grid = LinearGridFlux(
                 L=eq.L_grid,
                 NFP=eq.NFP,
                 sym=eq.sym,
@@ -100,6 +100,8 @@ class Pressure(_Objective):
             )
         else:
             grid = self._grid
+
+        errorif_wrong_grid(grid, AbstractGridFlux)
 
         self._target, self._bounds = _parse_callable_target_bounds(
             self._target, self._bounds, grid.nodes[grid.unique_rho_idx]
@@ -165,9 +167,9 @@ class RotationalTransform(_Objective):
     ----------
     eq : Equilibrium
         Equilibrium that will be optimized to satisfy the Objective.
-    grid : Grid, optional
+    grid : AbstractGridFlux, optional
         Collocation grid containing the nodes to evaluate at.
-        Defaults to ``LinearGrid(L=eq.L_grid, M=eq.M_grid, N=eq.N_grid)``. Note that
+        Defaults to ``LinearGridFlux(L=eq.L_grid, M=eq.M_grid, N=eq.N_grid)``. Note that
         it should have poloidal and toroidal resolution, as flux surface averages
         are required.
 
@@ -226,7 +228,7 @@ class RotationalTransform(_Objective):
         """
         eq = self.things[0]
         if self._grid is None:
-            grid = LinearGrid(
+            grid = LinearGridFlux(
                 L=eq.L_grid,
                 M=eq.M_grid,
                 N=eq.N_grid,
@@ -237,6 +239,7 @@ class RotationalTransform(_Objective):
         else:
             grid = self._grid
 
+        errorif_wrong_grid(grid, AbstractGridFlux)
         warnif(
             (eq.iota is None) and ((grid.num_theta * (1 + eq.sym)) < 2 * eq.M),
             RuntimeWarning,
@@ -312,9 +315,9 @@ class Shear(_Objective):
     ----------
     eq : Equilibrium
         Equilibrium that will be optimized to satisfy the Objective.
-    grid : Grid, optional
+    grid : AbstractGridFlux, optional
         Collocation grid containing the nodes to evaluate at.
-        Defaults to ``LinearGrid(L=eq.L_grid, M=eq.M_grid, N=eq.N_grid)``. Note that
+        Defaults to ``LinearGridFlux(L=eq.L_grid, M=eq.M_grid, N=eq.N_grid)``. Note that
         it should have poloidal and toroidal resolution, as flux surface averages
         are required.
 
@@ -373,7 +376,7 @@ class Shear(_Objective):
         """
         eq = self.things[0]
         if self._grid is None:
-            grid = LinearGrid(
+            grid = LinearGridFlux(
                 L=eq.L_grid,
                 M=eq.M_grid,
                 N=eq.N_grid,
@@ -384,6 +387,7 @@ class Shear(_Objective):
         else:
             grid = self._grid
 
+        errorif_wrong_grid(grid, AbstractGridFlux)
         warnif(
             (eq.iota is None) and ((grid.num_theta * (1 + eq.sym)) < 2 * eq.M),
             RuntimeWarning,
@@ -455,9 +459,9 @@ class ToroidalCurrent(_Objective):
     ----------
     eq : Equilibrium
         Equilibrium that will be optimized to satisfy the Objective.
-    grid : Grid, optional
+    grid : AbstractGridFlux, optional
         Collocation grid containing the nodes to evaluate at.
-        Defaults to ``LinearGrid(L=eq.L_grid, M=eq.M_grid, N=eq.N_grid)``. Note that
+        Defaults to ``LinearGridFlux(L=eq.L_grid, M=eq.M_grid, N=eq.N_grid)``. Note that
         it should have poloidal and toroidal resolution, as flux surface averages
         are required.
 
@@ -512,7 +516,7 @@ class ToroidalCurrent(_Objective):
         """
         eq = self.things[0]
         if self._grid is None:
-            grid = LinearGrid(
+            grid = LinearGridFlux(
                 L=eq.L_grid,
                 M=eq.M_grid,
                 N=eq.N_grid,
@@ -523,6 +527,7 @@ class ToroidalCurrent(_Objective):
         else:
             grid = self._grid
 
+        errorif_wrong_grid(grid, AbstractGridFlux)
         warnif(
             (eq.current is None) and ((grid.num_theta * (1 + eq.sym)) < 2 * eq.M),
             RuntimeWarning,

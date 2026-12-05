@@ -5,8 +5,13 @@ https://desc-docs.readthedocs.io/en/latest/notebooks/dev_guide/grid.html.
 """
 
 from desc.backend import cond, fori_loop, jnp, put
-from desc.grid import ConcentricGrid, LinearGrid
-from desc.utils import errorif, warnif
+from desc.grid import (
+    ConcentricGridFlux,
+    LinearGridCurve,
+    LinearGridFlux,
+    LinearGridToroidalSurface,
+)
+from desc.utils import errorif, safediv, warnif
 
 # TODO (#1389): Make the surface integral stuff objects with a callable method instead
 #       of returning functions. Would make simpler, allow users to actually see the
@@ -19,10 +24,10 @@ def _get_grid_surface(grid, surface_label):
 
     Parameters
     ----------
-    grid : Grid
+    grid : AbstractGrid
         Collocation grid containing the nodes to evaluate at.
     surface_label : str
-        The surface label of rho, poloidal, or zeta.
+        The coordinate surface label.
 
     Returns
     -------
@@ -39,21 +44,29 @@ def _get_grid_surface(grid, surface_label):
         Whether the grid knows the number of unique nodes and inverse idx.
 
     """
-    assert surface_label in {"rho", "poloidal", "zeta"}
-    if surface_label == "rho":
+    surface_label = grid.get_label(surface_label)
+    surface_label_axis = grid.get_label_axis(surface_label)
+    if surface_label == "x0":
         spacing = grid.spacing[:, 1:]
         has_endpoint_dupe = False
-    elif surface_label == "poloidal":
+    elif surface_label == "x1":
         spacing = grid.spacing[:, [0, 2]]
-        has_endpoint_dupe = isinstance(grid, LinearGrid) and grid._poloidal_endpoint
+        has_endpoint_dupe = (
+            isinstance(grid, LinearGridFlux)
+            or isinstance(grid, LinearGridToroidalSurface)
+        ) and grid._x1_endpoint
     else:
         spacing = grid.spacing[:, :2]
-        has_endpoint_dupe = isinstance(grid, LinearGrid) and grid._toroidal_endpoint
-    has_idx = hasattr(grid, f"num_{surface_label}") and hasattr(
-        grid, f"_inverse_{surface_label}_idx"
+        has_endpoint_dupe = (
+            isinstance(grid, LinearGridCurve)
+            or isinstance(grid, LinearGridFlux)
+            or isinstance(grid, LinearGridToroidalSurface)
+        ) and grid._x2_endpoint
+    has_idx = hasattr(grid, f"num_x{surface_label_axis}") and hasattr(
+        grid, f"_inverse_x{surface_label_axis}_idx"
     )
-    unique_size = getattr(grid, f"num_{surface_label}", -1)
-    inverse_idx = getattr(grid, f"_inverse_{surface_label}_idx", jnp.array([]))
+    unique_size = getattr(grid, f"num_x{surface_label_axis}", -1)
+    inverse_idx = getattr(grid, f"_inverse_x{surface_label_axis}_idx", jnp.array([]))
     return unique_size, inverse_idx, spacing, has_endpoint_dupe, has_idx
 
 
@@ -74,21 +87,20 @@ def line_integrals(
 
     Notes
     -----
-        It is assumed that the integration curve has length 1 when the line
-        label is rho and length 2π when the line label is theta or zeta.
-        You may want to multiply the input by the line length Jacobian.
+    It is assumed that the integration curve has length 1 when the line label is rho and
+    length 2π when the line label is theta or zeta. You may want to multiply the input
+    by the line length Jacobian.
 
-        The grid must have nodes on the specified surface in ``fix_surface``.
+    The grid must have nodes on the specified surface in ``fix_surface``.
 
-        Correctness is not guaranteed on grids with duplicate nodes.
-        An attempt to print a warning is made if the given grid has duplicate
-        nodes and is one of the predefined grid types
-        (``Linear``, ``Concentric``, ``Quadrature``).
-        If the grid is custom, no attempt is made to warn.
+    Correctness is not guaranteed on grids with duplicate nodes. An attempt to print a
+    warning is made if the given grid has duplicate nodes and is one of the predefined
+    grid types (``Linear``, ``Concentric``, ``Quadrature``).
+    If the grid is custom, no attempt is made to warn.
 
     Parameters
     ----------
-    grid : Grid
+    grid : AbstractGridFlux
         Collocation grid containing the nodes to evaluate at.
     q : ndarray
         Quantity to integrate.
@@ -120,18 +132,18 @@ def line_integrals(
         By default, the returned array has the same shape as the input.
 
     """
-    line_label = grid.get_label(line_label)
+    line_label = grid.get_label(line_label)  # general coordinate -> x0, x1, or x2
     fix_label = grid.get_label(fix_surface[0])
     errorif(
         line_label == fix_label,
         msg="There is no valid use for this combination of inputs.",
     )
     errorif(
-        line_label != "poloidal" and isinstance(grid, ConcentricGrid),
-        msg="ConcentricGrid should only be used for poloidal line integrals.",
+        line_label != "x1" and isinstance(grid, ConcentricGridFlux),
+        msg="ConcentricGridFlux should only be used for poloidal line integrals.",
     )
     warnif(
-        isinstance(grid, LinearGrid) and grid.endpoint,
+        hasattr(grid, "endpoint") and grid.endpoint,
         msg="Correctness not guaranteed on grids with duplicate nodes.",
     )
     # Generate a new quantity q_prime which is zero everywhere
@@ -141,10 +153,11 @@ def line_integrals(
     # should correspond to the line label's spacing.
     # The differential element of the surface integral is
     # ds = dl * fix_surface_dl, so we scale q_prime by 1 / fix_surface_dl.
-    axis = {"rho": 0, "poloidal": 1, "zeta": 2}
+    axis = {"x0": 0, "x1": 1, "x2": 2}
     column_id = axis[fix_label]
     mask = grid.nodes[:, column_id] == fix_surface[1]
-    q_prime = (mask * jnp.atleast_1d(q).T / grid.spacing[:, column_id]).T
+    mask_qT = mask * jnp.atleast_1d(q).T
+    q_prime = safediv(mask_qT, grid.spacing[:, column_id], fill=mask_qT).T
     (surface_label,) = axis.keys() - {line_label, fix_label}
     return surface_integrals(grid, q_prime, surface_label, expand_out, tol)
 
@@ -162,7 +175,7 @@ def surface_integrals(
 
     Parameters
     ----------
-    grid : Grid
+    grid : AbstractGridFlux
         Collocation grid containing the nodes to evaluate at.
     q : ndarray
         Quantity to integrate.
@@ -196,7 +209,7 @@ def surface_integrals_map(grid, surface_label="rho", expand_out=True, tol=1e-14)
 
     Parameters
     ----------
-    grid : Grid
+    grid : AbstractGridFlux
         Collocation grid containing the nodes to evaluate at.
     surface_label : str
         The surface label of rho, poloidal, or zeta to compute the integration over.
@@ -218,11 +231,11 @@ def surface_integrals_map(grid, surface_label="rho", expand_out=True, tol=1e-14)
     """
     surface_label = grid.get_label(surface_label)
     warnif(
-        surface_label == "poloidal" and isinstance(grid, ConcentricGrid),
+        surface_label == "x1" and isinstance(grid, ConcentricGridFlux),
         msg="Integrals over constant poloidal surfaces"
-        " are poorly defined for ConcentricGrid.",
+        " are poorly defined for ConcentricGridFlux.",
     )
-    if grid.can_fft2 and surface_label == "rho" and hasattr(grid, "num_rho"):
+    if grid.can_fft2 and surface_label == "x0" and hasattr(grid, "num_x0"):
 
         def integrate(q=jnp.array([1.0])):
             q = jnp.atleast_1d(q)
@@ -280,7 +293,7 @@ def surface_integrals_map(grid, surface_label="rho", expand_out=True, tol=1e-14)
             )
             # don't try to expand if already expanded
             expand_out = expand_out and has_idx
-            axis = {"rho": 0, "poloidal": 1, "zeta": 2}[surface_label]
+            axis = {"x0": 0, "x1": 1, "x2": 2}[surface_label]
             # Converting nodes from numpy.ndarray to jaxlib.xla_extension.ArrayImpl
             # reduces memory usage by > 400% for the forward computation and Jacobian.
             nodes = jnp.asarray(grid.nodes[:, axis])
@@ -340,7 +353,7 @@ def surface_averages(
 
     Parameters
     ----------
-    grid : Grid
+    grid : AbstractGridFlux
         Collocation grid containing the nodes to evaluate at.
     q : ndarray
         Quantity to average.
@@ -385,7 +398,7 @@ def surface_averages_map(grid, surface_label="rho", expand_out=True, tol=1e-14):
 
     Parameters
     ----------
-    grid : Grid
+    grid : AbstractGridFlux
         Collocation grid containing the nodes to evaluate at.
     surface_label : str
         The surface label of rho, poloidal, or zeta to compute the average over.
@@ -407,8 +420,9 @@ def surface_averages_map(grid, surface_label="rho", expand_out=True, tol=1e-14):
 
     """
     surface_label = grid.get_label(surface_label)
-    has_idx = hasattr(grid, f"num_{surface_label}") and hasattr(
-        grid, f"_inverse_{surface_label}_idx"
+    surface_label_axis = grid.get_label_axis(surface_label)
+    has_idx = hasattr(grid, f"num_x{surface_label_axis}") and hasattr(
+        grid, f"_inverse_x{surface_label_axis}_idx"
     )
     # If we don't have the idx attributes, we are forced to expand out.
     errorif(
@@ -461,7 +475,7 @@ def surface_averages_map(grid, surface_label="rho", expand_out=True, tol=1e-14):
         if denominator is None:
             # skip integration if constant
             denominator = (
-                (4 * jnp.pi**2 if surface_label == "rho" else 2 * jnp.pi) * sqrt_g
+                (4 * jnp.pi**2 if surface_label == "x0" else 2 * jnp.pi) * sqrt_g
                 if sqrt_g.size == 1
                 else integrate(sqrt_g)
             )
@@ -502,7 +516,7 @@ def surface_integrals_transform(grid, surface_label="rho"):
 
     Parameters
     ----------
-    grid : Grid
+    grid : AbstractGridFlux
         Collocation grid containing the nodes to evaluate at.
     surface_label : str
         The surface label of rho, poloidal, or zeta to compute the integration over.
@@ -547,9 +561,9 @@ def surface_integrals_transform(grid, surface_label="rho"):
     # transform into the computational domain, so the second dimension that
     # discretizes f over the codomain will typically have size grid.num_nodes
     # to broadcast with quantities in data_index.
-    surface_label = grid.get_label(surface_label)
-    has_idx = hasattr(grid, f"num_{surface_label}") and hasattr(
-        grid, f"_inverse_{surface_label}_idx"
+    surface_label_axis = grid.get_label_axis(surface_label)
+    has_idx = hasattr(grid, f"num_x{surface_label_axis}") and hasattr(
+        grid, f"_inverse_x{surface_label_axis}_idx"
     )
     errorif(
         not has_idx,
@@ -609,7 +623,7 @@ def surface_variance(
 
     Parameters
     ----------
-    grid : Grid
+    grid : AbstractGridFlux
         Collocation grid containing the nodes to evaluate at.
     q : ndarray
         Quantity to compute the sample variance.
@@ -676,7 +690,7 @@ def surface_max(grid, x, surface_label="rho"):
 
     Parameters
     ----------
-    grid : Grid
+    grid : AbstractGridFlux
         Collocation grid containing the nodes to evaluate at.
     x : ndarray
         Quantity to find max.
@@ -699,7 +713,7 @@ def surface_min(grid, x, surface_label="rho"):
 
     Parameters
     ----------
-    grid : Grid
+    grid : AbstractGridFlux
         Collocation grid containing the nodes to evaluate at.
     x : ndarray
         Quantity to find min.
@@ -716,7 +730,7 @@ def surface_min(grid, x, surface_label="rho"):
     """
     surface_label = grid.get_label(surface_label)
 
-    if grid.is_meshgrid and (surface_label == "rho"):
+    if grid.is_meshgrid and (surface_label == "x0"):
         mins = grid.meshgrid_reshape(x, grid.coordinates).min((-2, -1))
     else:
         # The below implementation was benchmarked to be more efficient than

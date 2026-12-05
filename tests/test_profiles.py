@@ -8,7 +8,7 @@ from scipy.interpolate import interp1d
 
 from desc.equilibrium import Equilibrium
 from desc.examples import get
-from desc.grid import LinearGrid
+from desc.grid import LinearGridFlux
 from desc.io import InputReader
 from desc.objectives import (
     ForceBalance,
@@ -383,7 +383,7 @@ class TestProfiles:
         np.testing.assert_array_equal(p.params, [1, 2, 4])  # original unchanged
 
         # derivative with respect to the scale factor
-        grid = LinearGrid(L=5)
+        grid = LinearGridFlux(L=5)
         p = TwoPowerProfile(params=[1.0, 2.0, 1.0])
         df = jax.grad(lambda c: (c * p).compute(grid).sum())(2.0)
         np.testing.assert_allclose(df, p.compute(grid).sum())
@@ -476,7 +476,7 @@ class TestProfiles:
         zp = pp.to_fourierzernike()
         mp = pp.to_mtanh(order=4, ftol=1e-4, xtol=1e-4)
         tp = TwoPowerProfile(params=np.array([0.5, 2, 1.5]))
-        grid = LinearGrid(L=9)
+        grid = LinearGridFlux(L=9)
 
         with pytest.raises(ValueError):
             zp.params = 4
@@ -614,7 +614,7 @@ class TestProfiles:
             N_grid=0,
             sym=True,
         )
-        grid = LinearGrid(L=20)
+        grid = LinearGridFlux(L=20)
         data1 = eq1.compute(["p", "p_r"], grid=grid)
         data2 = eq2.compute(["p", "p_r"], grid=grid)
 

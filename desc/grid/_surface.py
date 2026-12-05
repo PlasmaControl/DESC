@@ -422,7 +422,7 @@ class CustomGridToroidalSurface(AbstractGridToroidalSurface):
         nodes = jnp.atleast_2d(jnp.asarray(nodes))
         errorif(not len(nodes.shape) == 2, ValueError, "nodes must be a 2D array")
         errorif(
-            not nodes.shape[1] in [1, 3], ValueError, "nodes must have 2 or 3 columns"
+            not nodes.shape[1] in [2, 3], ValueError, "nodes must have 2 or 3 columns"
         )
         if nodes.shape[1] == 2:  # pad nodes if only 2 columns
             nodes = jnp.pad(nodes, ((0, 0), (1, 0)))
@@ -434,7 +434,7 @@ class CustomGridToroidalSurface(AbstractGridToroidalSurface):
                 not len(spacing.shape) == 2, ValueError, "spacing must be a 2D array"
             )
             errorif(
-                not spacing.shape[1] in [1, 3],
+                not spacing.shape[1] in [2, 3],
                 ValueError,
                 "spacing must have 2 or 3 columns",
             )

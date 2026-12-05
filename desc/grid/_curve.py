@@ -158,9 +158,9 @@ class LinearGridCurve(AbstractGridCurve):
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             node coordinates, in (_,_,s)
-        spacing : ndarray of float, size(num_nodes,3)
+        spacing : ndarray of float, shape(num_nodes,3)
             node spacing, based on local volume around the node
 
         """
@@ -241,11 +241,11 @@ class CustomGridCurve(AbstractGridCurve):
 
     Parameters
     ----------
-    nodes : ndarray of float, size(num_nodes,1) or size(num_nodes,3)
+    nodes : ndarray of float, shape(num_nodes,) or shape(num_nodes,x) where x = 1 or 3
         Node coordinates, in (_,_,s).
-    spacing : ndarray of float, size(num_nodes,)
+    spacing : ndarray of float, shape(num_nodes,) or shape(num_nodes,x) where x = 1 or 3
         Spacing between each node.
-    weights : ndarray of float, size(num_nodes,)
+    weights : ndarray of float, shape(num_nodes,)
         Quadrature weights for each node.
     NFP : int
         Number of field periods (Default = 1).
@@ -265,7 +265,6 @@ class CustomGridCurve(AbstractGridCurve):
     def __init__(
         self,
         nodes,
-        *,
         spacing=None,
         weights=None,
         NFP=1,
@@ -273,17 +272,33 @@ class CustomGridCurve(AbstractGridCurve):
         jitable=False,
         **kwargs,
     ):
-        nodes = jnp.atleast_2d(jnp.asarray(nodes))
-        assert len(nodes.shape) == 2
-        assert nodes.shape[1] in [1, 3]
+        nodes = jnp.asarray(nodes)
+        nodes = (
+            jnp.atleast_2d(nodes).T if len(nodes.shape) == 1 else jnp.atleast_2d(nodes)
+        )
+        errorif(not len(nodes.shape) == 2, ValueError, "nodes must be a 2D array")
+        errorif(
+            not nodes.shape[1] in [1, 3], ValueError, "nodes must have 1 or 3 columns"
+        )
         if nodes.shape[1] == 1:  # pad nodes if only 1 column
             nodes = jnp.pad(nodes, ((0, 0), (2, 0)))
         self._nodes = self._create_nodes(nodes)
 
         if spacing is not None:
-            spacing = jnp.atleast_2d(jnp.asarray(spacing))
-            assert len(spacing.shape) == 2
-            assert spacing.shape[1] in [1, 3]
+            spacing = jnp.asarray(spacing)
+            spacing = (
+                jnp.atleast_2d(spacing).T
+                if len(spacing.shape) == 1
+                else jnp.atleast_2d(spacing)
+            )
+            errorif(
+                not len(spacing.shape) == 2, ValueError, "spacing must be a 2D array"
+            )
+            errorif(
+                not spacing.shape[1] in [1, 3],
+                ValueError,
+                "spacing must have 1 or 3 columns",
+            )
             if spacing.shape[1] == 1:  # pad spacing if only 1 column
                 spacing = jnp.pad(spacing, ((0, 0), (2, 0)))
             self._spacing = spacing.reshape(self.nodes.shape).astype(float)
@@ -336,12 +351,12 @@ class CustomGridCurve(AbstractGridCurve):
 
         Parameters
         ----------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             Node coordinates, in (_,_,s).
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             Node coordinates, in (_,_,s).
 
         """

@@ -593,9 +593,9 @@ class LinearGridFlux(AbstractGridFlux):
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             node coordinates, in (rho,theta,zeta)
-        spacing : ndarray of float, size(num_nodes,3)
+        spacing : ndarray of float, shape(num_nodes,3)
             node spacing, based on local volume around the node
 
         """
@@ -784,9 +784,9 @@ class QuadratureGridFlux(AbstractGridFlux):
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             node coordinates, in (rho,theta,zeta)
-        spacing : ndarray of float, size(num_nodes,3)
+        spacing : ndarray of float, shape(num_nodes,3)
             node spacing, based on local volume around the node
 
         """
@@ -963,9 +963,9 @@ class ConcentricGridFlux(AbstractGridFlux):
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes, 3)
+        nodes : ndarray of float, shape(num_nodes, 3)
             node coordinates, in (rho,theta,zeta)
-        spacing : ndarray of float, size(num_nodes,3)
+        spacing : ndarray of float, shape(num_nodes,3)
             node spacing, based on local volume around the node
 
         """
@@ -1098,11 +1098,11 @@ class CustomGridFlux(AbstractGridFlux):
 
     Parameters
     ----------
-    nodes : ndarray of float, size(num_nodes,3)
+    nodes : ndarray of float, shape(num_nodes,3)
         Node coordinates, in (rho,theta,zeta)
-    spacing : ndarray of float, size(num_nodes, 3)
+    spacing : ndarray of float, shape(num_nodes, 3)
         Spacing between nodes in each direction.
-    weights : ndarray of float, size(num_nodes, )
+    weights : ndarray of float, shape(num_nodes, )
         Quadrature weights for each node.
     coordinates : str
         Coordinates that are specified by the nodes.
@@ -1139,7 +1139,6 @@ class CustomGridFlux(AbstractGridFlux):
     def __init__(
         self,
         nodes,
-        *,
         spacing=None,
         weights=None,
         coordinates="rtz",
@@ -1157,14 +1156,20 @@ class CustomGridFlux(AbstractGridFlux):
         )
 
         nodes = jnp.atleast_2d(jnp.asarray(nodes))
-        assert len(nodes.shape) == 2
-        assert nodes.shape[1] == 3
+        errorif(not len(nodes.shape) == 2, ValueError, "nodes must be a 2D array")
+        errorif(not nodes.shape[1] in [1, 3], ValueError, "nodes must have 3 columns")
         self._nodes = self._create_nodes(nodes)
 
         if spacing is not None:
             spacing = jnp.atleast_2d(jnp.asarray(spacing))
-            assert len(spacing.shape) == 2
-            assert spacing.shape[1] == 3
+            errorif(
+                not len(spacing.shape) == 2, ValueError, "spacing must be a 2D array"
+            )
+            errorif(
+                not spacing.shape[1] in [1, 3],
+                ValueError,
+                "spacing must have 3 columns",
+            )
             self._spacing = spacing.reshape(self.nodes.shape).astype(float)
         else:
             self._spacing = None
@@ -1235,12 +1240,12 @@ class CustomGridFlux(AbstractGridFlux):
 
         Parameters
         ----------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             Node coordinates, in (rho,theta,zeta).
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             Node coordinates, in (rho,theta,zeta).
 
         """

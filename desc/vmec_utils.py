@@ -383,16 +383,16 @@ def vmec_boundary_subspace(eq, RBC=None, ZBS=None, RBS=None, ZBC=None):  # noqa:
     ----------
     eq : Equilibrium
         Equilibrium to perturb.
-    RBC : ndarray of int, size(num_modes,2), optional
+    RBC : ndarray of int, shape(num_modes,2), optional
         R boundary modes of cos(m*theta-n*NFP*phi) to set as optimization parameters.
         Each row specifies the (n,m) mode numbers of a boundary coefficient.
-    ZBS : ndarray of int, size(num_modes,2), optional
+    ZBS : ndarray of int, shape(num_modes,2), optional
         Z boundary modes of sin(m*theta-n*NFP*phi) to set as optimization parameters.
         Each row specifies the (n,m) mode numbers of a boundary coefficient.
-    RBS : ndarray of int, size(num_modes,2), optional
+    RBS : ndarray of int, shape(num_modes,2), optional
         R boundary modes of sin(m*theta-n*NFP*phi) to set as optimization parameters.
         Each row specifies the (n,m) mode numbers of a boundary coefficient.
-    ZBC : ndarray of int, size(num_modes,2), optional
+    ZBC : ndarray of int, shape(num_modes,2), optional
         Z boundary modes of cos(m*theta-n*NFP*phi) to set as optimization parameters.
         Each row specifies the (n,m) mode numbers of a boundary coefficient.
 

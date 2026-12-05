@@ -272,9 +272,9 @@ class LinearGridToroidalSurface(AbstractGridToroidalSurface):
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             node coordinates, in (rho,theta,zeta)
-        spacing : ndarray of float, size(num_nodes,3)
+        spacing : ndarray of float, shape(num_nodes,3)
             node spacing, based on local volume around the node
 
         """
@@ -382,12 +382,12 @@ class CustomGridToroidalSurface(AbstractGridToroidalSurface):
 
     Parameters
     ----------
-    nodes : ndarray of float, size(num_nodes,2) or size(num_nodes,3)
+    nodes : ndarray of float, shape(num_nodes,2) or shape(num_nodes,3)
         Node coordinates, in (_,theta,zeta).
         If an array with three columns is given, the first column will be ignored.
-    spacing : ndarray of float, size(num_nodes,)
+    spacing : ndarray of float, shape(num_nodes,2)
         Spacing between each node.
-    weights : ndarray of float, size(num_nodes,)
+    weights : ndarray of float, shape(num_nodes,)
         Quadrature weights for each node.
     NFP : int
         Number of field periods (Default = 1).
@@ -411,7 +411,6 @@ class CustomGridToroidalSurface(AbstractGridToroidalSurface):
     def __init__(
         self,
         nodes,
-        *,
         spacing=None,
         weights=None,
         NFP=1,
@@ -421,16 +420,24 @@ class CustomGridToroidalSurface(AbstractGridToroidalSurface):
         **kwargs,
     ):
         nodes = jnp.atleast_2d(jnp.asarray(nodes))
-        assert len(nodes.shape) == 2
-        assert nodes.shape[1] in [2, 3]
+        errorif(not len(nodes.shape) == 2, ValueError, "nodes must be a 2D array")
+        errorif(
+            not nodes.shape[1] in [1, 3], ValueError, "nodes must have 2 or 3 columns"
+        )
         if nodes.shape[1] == 2:  # pad nodes if only 2 columns
             nodes = jnp.pad(nodes, ((0, 0), (1, 0)))
         self._nodes = self._create_nodes(nodes)
 
         if spacing is not None:
             spacing = jnp.atleast_2d(jnp.asarray(spacing))
-            assert len(spacing.shape) == 2
-            assert spacing.shape[1] in [2, 3]
+            errorif(
+                not len(spacing.shape) == 2, ValueError, "spacing must be a 2D array"
+            )
+            errorif(
+                not spacing.shape[1] in [1, 3],
+                ValueError,
+                "spacing must have 2 or 3 columns",
+            )
             if spacing.shape[1] == 2:  # pad spacing if only 2 columns
                 spacing = jnp.pad(spacing, ((0, 0), (1, 0)))
             self._spacing = spacing.reshape(self.nodes.shape).astype(float)
@@ -489,12 +496,12 @@ class CustomGridToroidalSurface(AbstractGridToroidalSurface):
 
         Parameters
         ----------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             Node coordinates, in (_,theta,zeta).
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             Node coordinates, in (_,theta,zeta).
 
         """

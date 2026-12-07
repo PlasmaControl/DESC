@@ -10,6 +10,9 @@ from termcolor import colored
 from desc.backend import jnp
 from desc.io import IOAble
 from desc.objectives import (
+    BoundarySurfaceConsistency,
+    FixBoundaryR,
+    FixBoundaryZ,
     FixCurrent,
     FixIota,
     ObjectiveFunction,
@@ -651,10 +654,17 @@ def get_combined_constraint_objectives(  # noqa: C901
         linear_constraints = maybe_add_self_consistency(t, linear_constraints)
     if is_prox:
         # a non-Fourier boundary is optimized through its own params
-        if not isinstance(eq.surface, FourierRZToroidalSurface) and (
-            eq.surface not in things
-        ):
-            things.append(eq.surface)
+        if not isinstance(eq.surface, FourierRZToroidalSurface):
+            errorif(
+                is_any_instance(linear_constraints, (FixBoundaryR, FixBoundaryZ)),
+                ValueError,
+                "FixBoundaryR/FixBoundaryZ fix Fourier boundary modes and only "
+                + "apply when eq.surface is a FourierRZToroidalSurface; for "
+                + f"{type(eq.surface).__name__} use FixParameters(eq.surface, ...) "
+                + "to freeze its DOFs.",
+            )
+            if eq.surface not in things:
+                things.append(eq.surface)
         # the proximal projection decides at build time whether the boundary surface
         # drives the equilibrium, so it has to see the linear constraint things first
         if not objective._objective.built:
@@ -664,6 +674,26 @@ def get_combined_constraint_objectives(  # noqa: C901
                 objective._objective.things
                 + [t for con in linear_constraints for t in con.things]
             )[0]
+        )
+    elif (
+        eq is not None
+        and not isinstance(eq.surface, FourierRZToroidalSurface)
+        and not is_any_instance(linear_constraints, (FixBoundaryR, FixBoundaryZ))
+    ):
+        # a free non-Fourier boundary is tied to eq.Rb_lmn, eq.Zb_lmn by a nonlinear
+        # constraint (with FixBoundaryR/Z its Fourier fit is the fixed boundary)
+        errorif(
+            not optimizers[method]["equality_constraints"],
+            ValueError,
+            f"Optimizing an Equilibrium with a {type(eq.surface).__name__} boundary "
+            + "needs a proximal- method or one supporting equality constraints, "
+            + f"got {opt_method}.",
+        )
+        if eq.surface not in things:
+            things.append(eq.surface)
+        nonlinear_constraints = (
+            *nonlinear_constraints,
+            BoundarySurfaceConsistency(eq),
         )
     linear_constraint = _combine_constraints(linear_constraints)
     nonlinear_constraint = _combine_constraints(nonlinear_constraints)

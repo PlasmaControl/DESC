@@ -858,6 +858,9 @@ class AxisZSelfConsistency(_Objective):
 class FixBoundaryR(FixParameters):
     """Boundary condition on the R boundary parameters.
 
+    Fixes Fourier modes of eq.Rb_lmn. When optimizing with a boundary that is
+    not a FourierRZToroidalSurface, use FixParameters(eq.surface, ...) instead.
+
     Parameters
     ----------
     eq : Equilibrium
@@ -938,6 +941,9 @@ class FixBoundaryR(FixParameters):
 
 class FixBoundaryZ(FixParameters):
     """Boundary condition on the Z boundary parameters.
+
+    Fixes Fourier modes of eq.Zb_lmn. When optimizing with a boundary that is
+    not a FourierRZToroidalSurface, use FixParameters(eq.surface, ...) instead.
 
     Parameters
     ----------

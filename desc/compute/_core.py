@@ -3635,8 +3635,8 @@ def _axis_knots_NurbsRZToroidalSurface(params, transforms, profiles, data, **kwa
 )
 def _axis_s_NurbsRZToroidalSurface(params, transforms, profiles, data, **kwargs):
     nfp = transforms["NFP"]
-    cs_phi = jnp.append(jnp.zeros(1), params["cs_interior_phi"])
-    cs_phi_1fp = jnp.append(cs_phi, (2 * jnp.pi / nfp) - cs_phi[:0:-1])
+    cs_phi = params["cs_interior_phi"]
+    cs_phi_1fp = jnp.append(cs_phi, (2 * jnp.pi / nfp) - cs_phi[::-1])
     cs_phi_full = jnp.concatenate(
         [cs_phi_1fp + n * (2 * jnp.pi / nfp) for n in range(nfp)]
     )
@@ -3746,8 +3746,6 @@ def _axis_closed_bishop_binormal_NurbsRZToroidalSurface(
     description="Full Cartesian control net with wrapping for stellarator symmetry",
     dim=1,
     params=[
-        "cs_start_r",
-        "cs_start_theta",
         "cs_interior_r",
         "cs_interior_theta",
         "cs_interior_phi",
@@ -3767,52 +3765,27 @@ def _full_control_net_NurbsRZToroidalSurface(
     n_points_per_cs = transforms["n_points_per_cs"]
     n_cs = transforms["n_cs"]
 
-    # dofs
-    cs_start_r = params["cs_start_r"]
-    cs_start_theta = params["cs_start_theta"]
-    cs_interior_r = params["cs_interior_r"].reshape(n_cs - 1, n_points_per_cs)
-    cs_interior_theta = params["cs_interior_theta"].reshape(n_cs - 1, n_points_per_cs)
-    cs_interior_gangle = params["cs_interior_gangle"]
+    # dofs: n_cs cross sections strictly inside the half field period (0, pi/NFP)
+    r_ctrl_half_fp = params["cs_interior_r"].reshape(n_cs, n_points_per_cs)
+    theta_ctrl_half_fp = params["cs_interior_theta"].reshape(n_cs, n_points_per_cs)
+    cs_gangle = params["cs_interior_gangle"]
 
     if not sym:
         raise NotImplementedError
-    else:
-        # prepending theta=0 to the start cross section
-        cs_start_theta = jnp.append(jnp.zeros(1), cs_start_theta)
 
-        # reflecting the start cross section's theta, r around to a full circle
-        if n_points_per_cs % 2 == 1:
-            cs_start_theta = jnp.concatenate(
-                (cs_start_theta, 2 * jnp.pi - cs_start_theta[:0:-1])
-            )
-            cs_start_r = jnp.concatenate((cs_start_r, cs_start_r[:0:-1]))
-        else:
-            cs_start_theta = jnp.concatenate(
-                (cs_start_theta, 2 * jnp.pi - cs_start_theta[-2:0:-1])
-            )
-            cs_start_r = jnp.concatenate((cs_start_r, cs_start_r[-2:0:-1]))
-
-        # assert these have the same length as the non-start cross sections
-        assert cs_start_r.shape[0] == cs_interior_r.shape[1]
-        assert cs_start_theta.shape[0] == cs_interior_theta.shape[1]
-
-    cs_gangle = jnp.append(jnp.zeros(1), cs_interior_gangle)
-    # forming half fp
-    r_ctrl_half_fp = jnp.concatenate([cs_start_r[None, :], cs_interior_r], axis=0)
-    theta_ctrl_half_fp = jnp.concatenate(
-        [cs_start_theta[None, :], cs_interior_theta], axis=0
-    )
-
+    # every cross section is mirrored across phi = pi/NFP (and, after tiling,
+    # across phi = 0), so stellarator symmetry holds for any choice of dofs: both
+    # symmetry planes fall between a cross section and its mirror image.
     # have to permute the indices for consistency across reflection
     col_perm = (-jnp.arange(n_points_per_cs)) % n_points_per_cs
     r_ctrl_1fp = jnp.concatenate(
-        [r_ctrl_half_fp, r_ctrl_half_fp[:0:-1][:, col_perm]], axis=0
+        [r_ctrl_half_fp, r_ctrl_half_fp[::-1][:, col_perm]], axis=0
     )
     theta_ctrl_1fp = jnp.concatenate(
-        [theta_ctrl_half_fp, (2 * jnp.pi - theta_ctrl_half_fp[:0:-1])[:, col_perm]],
+        [theta_ctrl_half_fp, (2 * jnp.pi - theta_ctrl_half_fp[::-1])[:, col_perm]],
         axis=0,
     )
-    cs_gangle_1fp = jnp.concatenate([cs_gangle, -cs_gangle[:0:-1]])
+    cs_gangle_1fp = jnp.concatenate([cs_gangle, -cs_gangle[::-1]])
 
     # tiling to full device - necessary for proper periodic spline definition
     r_ctrl_full = jnp.tile(r_ctrl_1fp, (nfp, 1))
@@ -3831,7 +3804,7 @@ def _full_control_net_NurbsRZToroidalSurface(
         jnp.cos(angle)[..., None] * e1[:, None, :]
         + jnp.sin(angle)[..., None] * e2[:, None, :]
     )
-    control_net = axis_x[:, None, :] + local_x  # (n_cs, n_points_per_cs, 3)
+    control_net = axis_x[:, None, :] + local_x  # (2 * NFP * n_cs, n_points_per_cs, 3)
 
     data["full_control_net"] = control_net
     return data
@@ -3844,7 +3817,7 @@ def _full_control_net_NurbsRZToroidalSurface(
     units_long="None",
     description="Full NURBS weight grid, tiled to the full device",
     dim=1,
-    params=["cs_start_w", "cs_interior_w"],
+    params=["cs_interior_w"],
     transforms={"sym": [], "NFP": [], "n_points_per_cs": [], "n_cs": []},
     profiles=[],
     coordinates="",
@@ -3858,21 +3831,14 @@ def _full_weights_NurbsRZToroidalSurface(params, transforms, profiles, data, **k
     n_points_per_cs = transforms["n_points_per_cs"]
     n_cs = transforms["n_cs"]
 
-    cs_start_w = params["cs_start_w"]
-    cs_interior_w = params["cs_interior_w"].reshape(n_cs - 1, n_points_per_cs)
+    w_ctrl_half_fp = params["cs_interior_w"].reshape(n_cs, n_points_per_cs)
 
     if not sym:
         raise NotImplementedError
 
-    if n_points_per_cs % 2 == 1:
-        cs_start_w = jnp.concatenate((cs_start_w, cs_start_w[:0:-1]))
-    else:
-        cs_start_w = jnp.concatenate((cs_start_w, cs_start_w[-2:0:-1]))
-
     col_perm = (-jnp.arange(n_points_per_cs)) % n_points_per_cs
-    w_ctrl_half_fp = jnp.concatenate([cs_start_w[None, :], cs_interior_w], axis=0)
     w_ctrl_1fp = jnp.concatenate(
-        [w_ctrl_half_fp, w_ctrl_half_fp[:0:-1][:, col_perm]], axis=0
+        [w_ctrl_half_fp, w_ctrl_half_fp[::-1][:, col_perm]], axis=0
     )
     data["full_weights"] = jnp.tile(w_ctrl_1fp, (nfp, 1))
     return data

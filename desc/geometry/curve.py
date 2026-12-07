@@ -1741,6 +1741,12 @@ class NurbsRPZCurve(Curve):
         "_R",
         "_phi",
         "_Z",
+        "_W",
+        "_nfp",
+        "_sym",
+        "_n_ctrl_points",
+        "_degree",
+        "_knot_parametrization",
     ]
 
     _static_attrs = Curve._static_attrs + [
@@ -1786,6 +1792,20 @@ class NurbsRPZCurve(Curve):
         self._n_ctrl_points = n_ctrl_points
         self.knot_parametrization = knot_parametrization
         self._degree = degree
+
+    def _set_up(self):
+        """Set things after loading."""
+        super()._set_up()
+        if hasattr(self, "_nfp"):
+            self._nfp = int(self._nfp)
+        if hasattr(self, "_sym"):
+            self._sym = bool(self._sym)
+        if hasattr(self, "_n_ctrl_points"):
+            self._n_ctrl_points = int(self._n_ctrl_points)
+        if hasattr(self, "_degree"):
+            self._degree = int(self._degree)
+        if hasattr(self, "_knot_parametrization"):
+            self._knot_parametrization = str(self._knot_parametrization)
 
     @optimizable_parameter
     @property

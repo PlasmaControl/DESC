@@ -1225,12 +1225,15 @@ class NurbsRZToroidalSurface(ToroidalSurface):
     """
 
     _io_attrs_ = Surface._io_attrs_ + [
-        "_cs_start_r",
-        "_cs_start_theta",
-        "_cs_start_w",
         "_cs_interior_r",
         "_cs_interior_theta",
         "_cs_interior_w",
+        "_cs_interior_phi",
+        "_cs_interior_gangle",
+        "_interior_axis",
+        "_n_cs",
+        "_n_points_per_cs",
+        "_local_basis",
         "_NFP",
         "_p_u",
         "_p_v",
@@ -1255,9 +1258,6 @@ class NurbsRZToroidalSurface(ToroidalSurface):
         interior_axis,
         n_cs,
         n_points_per_cs,
-        cs_start_r,
-        cs_start_theta,
-        cs_start_w,
         cs_interior_r,
         cs_interior_theta,
         cs_interior_w,
@@ -1275,7 +1275,7 @@ class NurbsRZToroidalSurface(ToroidalSurface):
     ):
 
         if sym:
-            assert n_cs >= 2, "Number of cross sections must be at least two. "
+            assert n_cs >= 1, "Number of cross sections must be at least one. "
 
         assert isinstance(
             interior_axis, NurbsRPZCurve
@@ -1317,13 +1317,10 @@ class NurbsRZToroidalSurface(ToroidalSurface):
         self._Z_lmn = None
 
         if sym:
-            # first control point of each cross section sits at theta=0, a
-            # fixed point of the stellarator-symmetric reflection, so it isn't a
-            # free DOF: cs_start_theta stores only the remaining n_half - 1 angles
+            # all n_cs cross sections lie strictly inside the half field period
+            # (0, pi/NFP); stellarator symmetry comes from mirroring each of them
+            # across phi = 0 and phi = pi/NFP, so no cross section is constrained
             for name, arr in (
-                ("cs_start_r", cs_start_r),
-                ("cs_start_theta", cs_start_theta),
-                ("cs_start_w", cs_start_w),
                 ("cs_interior_r", cs_interior_r),
                 ("cs_interior_theta", cs_interior_theta),
                 ("cs_interior_w", cs_interior_w),
@@ -1334,6 +1331,21 @@ class NurbsRZToroidalSurface(ToroidalSurface):
         else:
             raise NotImplementedError
         self._update_fourier_fit()
+
+    def _set_up(self):
+        """Set things after loading."""
+        super()._set_up()
+        if hasattr(self, "_n_cs"):
+            self._n_cs = int(self._n_cs)
+        if hasattr(self, "_n_points_per_cs"):
+            self._n_points_per_cs = int(self._n_points_per_cs)
+        if hasattr(self, "_p_u"):
+            self._p_u = int(self._p_u)
+        if hasattr(self, "_p_v"):
+            self._p_v = int(self._p_v)
+        if hasattr(self, "_local_basis"):
+            self._local_basis = str(self._local_basis)
+        self._fourier_fit_stale = True
 
     def compute(
         self,
@@ -1483,81 +1495,17 @@ class NurbsRZToroidalSurface(ToroidalSurface):
 
     @optimizable_parameter
     @property
-    def cs_start_r(self):
-        """ndarray: radial control points of the start cross section.
-
-        Shape (n_points_per_cs//2 + 1,). The other end of the half field
-        period is obtained for free by the stellarator-symmetric reflection.
-        """
-        return self._cs_start_r
-
-    @cs_start_r.setter
-    @_invalidates_fourier_fit
-    def cs_start_r(self, new):
-        n_half = self._n_points_per_cs // 2 + 1
-        new = jnp.asarray(new)
-        errorif(
-            new.size != n_half,
-            ValueError,
-            f"cs_start_r must have shape {(n_half,)}, got {new.shape}",
-        )
-        self._cs_start_r = new.reshape(-1)
-
-    @optimizable_parameter
-    @property
-    def cs_start_theta(self):
-        """ndarray: angular control points of the start cross section.
-
-        Shape (n_points_per_cs//2,), excluding the fixed theta=0 point.
-        """
-        return self._cs_start_theta
-
-    @cs_start_theta.setter
-    @_invalidates_fourier_fit
-    def cs_start_theta(self, new):
-        n_half = self._n_points_per_cs // 2 + 1
-        new = jnp.asarray(new)
-        errorif(
-            new.size != n_half - 1,
-            ValueError,
-            f"cs_start_theta must have shape {(n_half - 1,)}, got {new.shape}",
-        )
-        self._cs_start_theta = new.reshape(-1)
-
-    @optimizable_parameter
-    @property
-    def cs_start_w(self):
-        """ndarray: NURBS weights of the start cross section.
-
-        Shape (n_points_per_cs//2 + 1,).
-        """
-        return self._cs_start_w
-
-    @cs_start_w.setter
-    @_invalidates_fourier_fit
-    def cs_start_w(self, new):
-        n_half = self._n_points_per_cs // 2 + 1
-        new = jnp.asarray(new)
-        errorif(
-            new.size != n_half,
-            ValueError,
-            f"cs_start_w must have shape {(n_half,)}, got {new.shape}",
-        )
-        self._cs_start_w = new.reshape(-1)
-
-    @optimizable_parameter
-    @property
     def cs_interior_r(self):
         """ndarray: radial control points of the interior cross sections.
 
-        Flattened from shape (n_cs - 2, n_points_per_cs).
+        Flattened from shape (n_cs, n_points_per_cs).
         """
         return self._cs_interior_r
 
     @cs_interior_r.setter
     @_invalidates_fourier_fit
     def cs_interior_r(self, new):
-        shape = (self._n_cs - 1, self._n_points_per_cs)
+        shape = (self._n_cs, self._n_points_per_cs)
         new = jnp.asarray(new)
         errorif(
             new.size != shape[0] * shape[1],
@@ -1571,14 +1519,14 @@ class NurbsRZToroidalSurface(ToroidalSurface):
     def cs_interior_theta(self):
         """ndarray: angular control points of the interior cross sections.
 
-        Flattened from shape (n_cs - 2, n_points_per_cs).
+        Flattened from shape (n_cs, n_points_per_cs).
         """
         return self._cs_interior_theta
 
     @cs_interior_theta.setter
     @_invalidates_fourier_fit
     def cs_interior_theta(self, new):
-        shape = (self._n_cs - 1, self._n_points_per_cs)
+        shape = (self._n_cs, self._n_points_per_cs)
         new = jnp.asarray(new)
         errorif(
             new.size != shape[0] * shape[1],
@@ -1592,14 +1540,14 @@ class NurbsRZToroidalSurface(ToroidalSurface):
     def cs_interior_w(self):
         """ndarray: NURBS weights of the interior cross sections.
 
-        Flattened from shape (n_cs - 2, n_points_per_cs).
+        Flattened from shape (n_cs, n_points_per_cs).
         """
         return self._cs_interior_w
 
     @cs_interior_w.setter
     @_invalidates_fourier_fit
     def cs_interior_w(self, new):
-        shape = (self._n_cs - 1, self._n_points_per_cs)
+        shape = (self._n_cs, self._n_points_per_cs)
         new = jnp.asarray(new)
         errorif(
             new.size != shape[0] * shape[1],
@@ -1611,13 +1559,13 @@ class NurbsRZToroidalSurface(ToroidalSurface):
     @optimizable_parameter
     @property
     def cs_interior_phi(self):
-        """ndarray: (1, n_cs) array of zeta values for the interior cross sections."""
+        """ndarray: (n_cs,) toroidal angles of the cross sections, in (0, π/NFP)."""
         return self._cs_interior_phi
 
     @cs_interior_phi.setter
     @_invalidates_fourier_fit
     def cs_interior_phi(self, new):
-        shape = self._n_cs - 1
+        shape = self._n_cs
         new = jnp.asarray(new)
         errorif(
             new.size != shape,
@@ -1634,13 +1582,13 @@ class NurbsRZToroidalSurface(ToroidalSurface):
     @optimizable_parameter
     @property
     def cs_interior_gangle(self):
-        """ndarray: (1, n_cs - 1) array of global angles for interior cross sections."""
+        """ndarray: (n_cs,) array of global angles for the cross sections."""
         return self._cs_interior_gangle
 
     @cs_interior_gangle.setter
     @_invalidates_fourier_fit
     def cs_interior_gangle(self, new):
-        shape = self._n_cs - 1
+        shape = self._n_cs
         new = jnp.asarray(new)
         errorif(
             new.size != shape,

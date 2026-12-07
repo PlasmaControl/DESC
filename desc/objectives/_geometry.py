@@ -1504,3 +1504,111 @@ class MirrorRatio(_Objective):
             profiles=constants["profiles"],
         )
         return constants["transforms"]["grid"].compress(data["mirror ratio"])
+
+
+class BoundarySurfaceConsistency(_Objective):
+    """Equate the equilibrium boundary modes with the Fourier fit of eq.surface.
+
+    Ties Rb_lmn, Zb_lmn of the Equilibrium to the Rb_lmn, Zb_lmn computed from the
+    params of a non-Fourier boundary surface (eg. NurbsRZToroidalSurface), so both
+    can be optimized together without ProximalProjection. This is nonlinear in the
+    surface params.
+
+    Note: this constraint is automatically applied when needed, and does not need to be
+    included by the user.
+
+    Parameters
+    ----------
+    eq : Equilibrium
+        Equilibrium whose surface is optimized along with it.
+    name : str, optional
+        Name of the objective function.
+
+    """
+
+    __doc__ = __doc__.rstrip() + collect_docs(
+        overwrite={
+            "target": "",
+            "bounds": "",
+            "weight": "",
+            "normalize_target": "",
+        }
+    )
+    _static_attrs = _Objective._static_attrs + ["_static_transforms"]
+    _scalar = False
+    _linear = False
+    _units = "(m)"
+    _print_value_fmt = "Boundary surface consistency error: "
+
+    def __init__(self, eq, normalize=True, name="boundary surface consistency"):
+        super().__init__(
+            things=[eq, eq.surface],
+            target=0,
+            bounds=None,
+            weight=1,
+            normalize=normalize,
+            normalize_target=normalize,
+            name=name,
+        )
+
+    def build(self, use_jit=True, verbose=1):
+        """Build constant arrays.
+
+        Parameters
+        ----------
+        use_jit : bool, optional
+            Whether to just-in-time compile the objective and derivatives.
+        verbose : int, optional
+            Level of output.
+
+        """
+        eq, surf = self.things
+        # same grid as the surface's own Fourier fit and ProximalProjection
+        grid = LinearGrid(
+            M=2 * surf.M + 5, N=2 * surf.N + 5, NFP=surf.NFP, sym=surf.sym
+        )
+        transforms = get_transforms(["Rb_lmn", "Zb_lmn"], obj=surf, grid=grid)
+        # spline degrees and knot types must stay python values under jit
+        static = {k: v for k, v in transforms.items() if isinstance(v, (str, int))}
+        self._static_transforms = tuple(static.items())
+        self._constants = {
+            "transforms": {k: v for k, v in transforms.items() if k not in static}
+        }
+        self._dim_f = eq.surface.R_basis.num_modes + eq.surface.Z_basis.num_modes
+        if self._normalize:
+            self._normalization = compute_scaling_factors(eq)["a"]
+        super().build(use_jit=use_jit, verbose=verbose)
+
+    def compute(self, params_1, params_2, constants=None):
+        """Compute the boundary mismatch.
+
+        Parameters
+        ----------
+        params_1 : dict
+            Dictionary of equilibrium degrees of freedom, eg Equilibrium.params_dict
+        params_2 : dict
+            Dictionary of surface degrees of freedom, eg Surface.params_dict
+        constants : dict
+            Dictionary of constant data, eg transforms. Defaults to self.constants.
+
+        Returns
+        -------
+        f : ndarray
+            Rb_lmn, Zb_lmn of the equilibrium minus those of the surface.
+
+        """
+        if constants is None:
+            constants = self.constants
+        data = compute_fun(
+            self.things[1],
+            ["Rb_lmn", "Zb_lmn"],
+            params=params_2,
+            transforms={**constants["transforms"], **dict(self._static_transforms)},
+            profiles={},
+        )
+        return jnp.concatenate(
+            [
+                params_1["Rb_lmn"] - data["Rb_lmn"],
+                params_1["Zb_lmn"] - data["Zb_lmn"],
+            ]
+        )

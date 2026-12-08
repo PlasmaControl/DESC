@@ -304,6 +304,9 @@ class FourierRZCurve(Curve):
         # so we can more easily check if it is monotonic
         inds_negative = np.where(phi < 0)
         phi = phi.at[inds_negative].set(phi[inds_negative] + 2 * np.pi)
+        # ensure the phi array starts from the smallest value
+        start = int(np.argmin(phi))
+        R, phi, Z = (jnp.roll(v, -start) for v in (R, phi, Z))
 
         # assert the curve is not doubling back on itself in phi,
         # which can't be represented with a curve parameterized by phi
@@ -767,7 +770,7 @@ class FourierPlanarCurve(Curve):
     @normal.setter
     def normal(self, new):
         if len(np.asarray(new)) == 3:
-            self._normal = np.asarray(new) / np.linalg.norm(new)
+            self._normal = np.asarray(new).astype(float) / np.linalg.norm(new)
         else:
             raise ValueError(
                 "normal should be a 3 element vector in "
@@ -928,7 +931,9 @@ class FourierPlanarCurve(Curve):
         warnif(
             np.max(np.abs(coords_rotated[:, 2])) > 1e-14,  # check Z=0 for all points
             UserWarning,
-            "Curve values are not planar! Using the projection onto a plane.",
+            "Curve values are not planar! "
+            f"Max planarity violation of {np.max(np.abs(coords_rotated[:, 2])):1.2e} m."
+            " Using the projection onto a plane.",
         )
 
         # polar angle
@@ -1119,7 +1124,7 @@ class FourierXYCurve(Curve):
     @normal.setter
     def normal(self, new):
         if len(np.asarray(new)) == 3:
-            self._normal = np.asarray(new) / np.linalg.norm(new)
+            self._normal = np.asarray(new).astype(float) / np.linalg.norm(new)
         else:
             raise ValueError(
                 "normal should be a 3 element vector in "
@@ -1341,7 +1346,9 @@ class FourierXYCurve(Curve):
         warnif(
             np.max(np.abs(Z)) > 1e-14,  # check that Z=0 for all points
             UserWarning,
-            "Curve values are not planar! Using the projection onto a plane.",
+            "Curve values are not planar! "
+            f"Max planarity violation of {np.max(np.abs(Z)):1.2e} m."
+            " Using the projection onto a plane.",
         )
 
         if isinstance(s, str):

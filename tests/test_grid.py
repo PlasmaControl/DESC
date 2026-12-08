@@ -1105,11 +1105,15 @@ def test_custom_jitable_grid_indexing():
 
 
 @pytest.mark.unit
-def test_periodicity_warning():
-    """Test that warning is thrown when nodes are outside of bounds."""
-    with pytest.warns(UserWarning, match="Nodes are outside the coordinate bounds"):
+def test_periodicity_error_or_warning():
+    """Test that error or warning is thrown when nodes are outside of period."""
+    with pytest.raises(ValueError):
+        _ = LinearGridCurve(s=np.linspace(0, 2 * np.pi, 8, endpoint=False), NFP=2)
+    with pytest.warns(UserWarning, match="Nodes are outside the coordinate period"):
         _ = LinearGridToroidalSurface(theta=np.linspace(np.pi, 3 * np.pi, 10))
-    with pytest.warns(UserWarning, match="Nodes are outside the coordinate bounds"):
+    with pytest.raises(ValueError):
+        _ = LinearGridToroidalSurface(zeta=np.linspace(0, 4 * np.pi, 10))
+    with pytest.warns(UserWarning, match="Nodes are outside the coordinate period"):
         _ = LinearGridFlux(theta=np.linspace(2 * np.pi, 4 * np.pi, 10))
-    with pytest.warns(UserWarning, match="Nodes are outside the coordinate bounds"):
-        _ = LinearGridFlux(zeta=np.linspace(0, 4 * np.pi, 10))
+    with pytest.raises(ValueError):
+        _ = LinearGridFlux(zeta=np.linspace(0, np.pi, 10), NFP=3)

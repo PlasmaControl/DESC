@@ -10,7 +10,7 @@ Breaking Changes and Deprecations
 
 - ``Curve`` and ``FourierRZToroidalSurface`` objects now expect grids of type ``AbstractGridCurve`` and ``AbstractGridToroidalSurface``, respectively. Their support for grids of type ``AbstractGridFlux`` is deprecated and will be removed in a future release.
 - The unused x0 and x1 coordinates for ``AbstractGridToroidalSurface`` and ``AbstractGridCurve`` grids now have values of 0. The previous default was ``rho=1.0`` for 1D and 2D grids.
-- Instead of throwing an error for ``zeta > 2 pi / NFP``, ``LinearGrid``s now throw a warning and mod the angles to be within the appropriate bounds.
+- ``from desc.grid import *`` will not import the deprecated grid class names.
 - When multiplying a profile by a scalar, it now returns a new profile of the same class type with updated parameters if possible. The old code would always convert other profile types to a ``ScaledProfile`` or update the scale parameter of the original profile instance. Negating a profile (``-profile``) now behaves the same as ``-1 * profile``, instead of always wrapping it in a ``ScaledProfile``.
 
 Bug Fixes

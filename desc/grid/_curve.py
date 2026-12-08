@@ -3,7 +3,7 @@
 import numpy as np
 
 from desc.backend import jnp
-from desc.utils import check_nonnegint, check_posint, errorif
+from desc.utils import check_nonnegint, check_posint, errorif, warnif
 
 from ._core import AbstractGrid
 from ._utils import _create_linear_nodes
@@ -170,7 +170,9 @@ class LinearGridCurve(AbstractGridCurve):
         s_period = self.period[2]
 
         # curve coordinate s
-        ss, ds, self._fft_x2 = _create_linear_nodes(N, s, s_period, endpoint, NFP=NFP)
+        ss, ds, self._fft_x2 = _create_linear_nodes(
+            N, s, s_period, endpoint, NFP=NFP, period_err=True
+        )
 
         _ = np.zeros(1)
         d_ = np.ones_like(_)
@@ -248,8 +250,8 @@ class CustomGridCurve(AbstractGridCurve):
     weights : ndarray of float, shape(num_nodes,)
         Quadrature weights for each node.
     NFP : int
-        Number of field periods (Default = 1).
-        NFP > 1 is only sensical for curves with s = phi.
+        Number of field periods (Default = 1). NFP > 1 is only sensical for curves with
+        s = phi. Change this only if your nodes are placed within one field period.
     sort : bool
         Whether to sort the nodes.
     jitable : bool
@@ -344,6 +346,10 @@ class CustomGridCurve(AbstractGridCurve):
 
         self._N = self.num_x2 // 2 if hasattr(self, "num_x2") else 0
 
+        warnif(
+            self.NFP > 1 and np.any(self.nodes[:, 2] > self.period[2]),
+            msg="Nodes are not within a single field period for NFP>1.",
+        )
         errorif(len(kwargs), ValueError, f"Got unexpected kwargs {kwargs.keys()}.")
 
     def _create_nodes(self, nodes):

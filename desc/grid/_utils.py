@@ -4,7 +4,7 @@ import numpy as np
 from scipy import optimize
 
 from desc.backend import jnp
-from desc.utils import warnif
+from desc.utils import errorif, warnif
 
 
 def cf_to_dec(cf):
@@ -349,7 +349,7 @@ def midpoint_spacing(x, jnp=jnp):
     return dx
 
 
-def _create_linear_nodes(res, x, period, endpoint, NFP=1, sym=False):
+def _create_linear_nodes(res, x, period, endpoint, NFP=1, sym=False, period_err=False):
     """Create linear nodes used in LinearGridX._create_nodes() for a coordinate x."""
     # note: dx spacing should not depend on NFP
     # spacing corresponds to a node's weight in an integral, not the coordinates
@@ -385,11 +385,13 @@ def _create_linear_nodes(res, x, period, endpoint, NFP=1, sym=False):
 
     elif x is not None:
         xx = np.atleast_1d(x).astype(float)
-        warnif(
-            np.any(xx > period),
-            msg="Nodes are outside the coordinate bounds and "
-            + "will be adjusted by the coordinate periodicity.",
-        )
+        if np.any(xx > period):
+            errorif(period_err, msg="Nodes must be defined in a single field period.")
+            warnif(
+                not period_err,
+                msg="Nodes are outside the coordinate period "
+                + "and will be reduced modulo the coordinate periodicity.",
+            )
         xx[xx != period] %= period  # enforce periodicity
         xx = np.sort(xx)  # need to sort to compute correct spacing
         if sym:

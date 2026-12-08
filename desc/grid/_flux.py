@@ -630,7 +630,7 @@ class LinearGridFlux(AbstractGridFlux):
         )
         # zeta
         z, dz, self._fft_x2 = _create_linear_nodes(
-            N, zeta, zeta_period, endpoint, NFP=NFP
+            N, zeta, zeta_period, endpoint, NFP=NFP, period_err=True
         )
 
         self._x1_endpoint = (
@@ -1233,6 +1233,10 @@ class CustomGridFlux(AbstractGridFlux):
         )
         self._N = self.num_x2 // 2 if hasattr(self, "num_x2") else 0
 
+        warnif(
+            self.NFP > 1 and np.any(self.nodes[:, 2] > self.period[2]),
+            msg="Toroidal nodes are not within a single field period for NFP>1.",
+        )
         errorif(len(kwargs), ValueError, f"Got unexpected kwargs {kwargs.keys()}.")
 
     def _create_nodes(self, nodes):

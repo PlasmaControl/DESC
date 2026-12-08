@@ -260,12 +260,13 @@ class Transform(IOAble):
             self._method = "direct1"
             return
 
-        from desc.grid import LinearGridCurve, LinearGridFlux
+        from desc.grid import LinearGridCurve, LinearGridFlux, LinearGridToroidalSurface
 
         if not (
             grid.fft_x2
-            or isinstance(grid, LinearGridFlux)
             or isinstance(grid, LinearGridCurve)
+            or isinstance(grid, LinearGridFlux)
+            or isinstance(grid, LinearGridToroidalSurface)
         ):
             warnings.warn(
                 colored(

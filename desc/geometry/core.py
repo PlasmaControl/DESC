@@ -512,9 +512,10 @@ class Surface(IOAble, Optimizable, ABC):
         ----------
         names : str or array-like of str
             Name(s) of the quantity(s) to compute.
-        grid : AbstractGridFlux, optional
-            Grid of coordinates to evaluate at. Defaults to a Linear grid for constant
-            rho surfaces or a Quadrature grid for constant zeta surfaces.
+        grid : AbstractGridToroidalSurface or AbstractGridFlux, optional
+            Grid of coordinates to evaluate at.
+            Defaults to a LinearGridToroidalSurface for FourierRZToroidalSurface
+            or a QuadratureGridFlux for ZernikeRZToroidalSection.
         params : dict of ndarray
             Parameters from the equilibrium. Defaults to attributes of self.
         transforms : dict of Transform

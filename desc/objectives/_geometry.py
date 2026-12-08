@@ -107,16 +107,14 @@ class AspectRatio(_Objective):
                 grid = QuadratureGridFlux(
                     L=eq.L_grid, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP
                 )
-            else:
-                grid = self._grid
+                self._grid = grid
+            grid = self._grid
             errorif_wrong_grid(grid, AbstractGridFlux)
         else:  # FourierRZToroidalSurface
             if self._grid is None:
-                grid = LinearGridToroidalSurface(
-                    M=eq.M * 2, N=eq.N * 2, NFP=eq.NFP, sym=False
-                )
-            else:
-                grid = self._grid
+                grid = LinearGridToroidalSurface(M=eq.M * 2, N=eq.N * 2, NFP=eq.NFP)
+                self._grid = grid
+            grid = self._grid
             warnif(
                 not isinstance(grid, AbstractGridToroidalSurface),
                 FutureWarning,
@@ -252,16 +250,14 @@ class Elongation(_Objective):
                 grid = QuadratureGridFlux(
                     L=eq.L_grid, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP
                 )
-            else:
-                grid = self._grid
+                self._grid = grid
+            grid = self._grid
             errorif_wrong_grid(grid, AbstractGridFlux)
         else:  # FourierRZToroidalSurface
             if self._grid is None:
-                grid = LinearGridToroidalSurface(
-                    M=eq.M * 2, N=eq.N * 2, NFP=eq.NFP, sym=False
-                )
-            else:
-                grid = self._grid
+                grid = LinearGridToroidalSurface(M=eq.M * 2, N=eq.N * 2, NFP=eq.NFP)
+                self._grid = grid
+            grid = self._grid
             warnif(
                 not isinstance(grid, AbstractGridToroidalSurface),
                 FutureWarning,
@@ -395,16 +391,14 @@ class Volume(_Objective):
                 grid = QuadratureGridFlux(
                     L=eq.L_grid, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP
                 )
-            else:
-                grid = self._grid
+                self._grid = grid
+            grid = self._grid
             errorif_wrong_grid(grid, AbstractGridFlux)
         else:  # FourierRZToroidalSurface
             if self._grid is None:
-                grid = LinearGridToroidalSurface(
-                    M=eq.M * 2, N=eq.N * 2, NFP=eq.NFP, sym=False
-                )
-            else:
-                grid = self._grid
+                grid = LinearGridToroidalSurface(M=eq.M * 2, N=eq.N * 2, NFP=eq.NFP)
+                self._grid = grid
+            grid = self._grid
             warnif(
                 not isinstance(grid, AbstractGridToroidalSurface),
                 FutureWarning,
@@ -1325,17 +1319,25 @@ class MeanCurvature(_Objective):
 
         """
         eq = self.things[0]
-        if self._grid is None:
-            grid = LinearGridFlux(  # getattr statements in case a surface is passed in
-                M=getattr(eq, "M_grid", eq.M * 2),
-                N=getattr(eq, "N_grid", eq.N * 2),
-                NFP=eq.NFP,
-                sym=eq.sym,
-            )
-        else:
+        if hasattr(eq, "L_grid"):  # Equilibrium
+            if self._grid is None:
+                grid = LinearGridFlux(M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP, sym=eq.sym)
+                self._grid = grid
             grid = self._grid
-
-        errorif_wrong_grid(grid, AbstractGridFlux)
+            errorif_wrong_grid(grid, AbstractGridFlux)
+        else:  # FourierRZToroidalSurface
+            if self._grid is None:
+                grid = LinearGridToroidalSurface(
+                    M=eq.M * 2, N=eq.N * 2, NFP=eq.NFP, sym=eq.sym
+                )
+                self._grid = grid
+            grid = self._grid
+            warnif(
+                not isinstance(grid, AbstractGridToroidalSurface),
+                FutureWarning,
+                msg=f"Type {type(grid)} for argument grid is deprecated, "
+                + "an AbstractGridToroidalSurface will be required in the future.",
+            )
 
         self._dim_f = grid.num_nodes
         self._data_keys = ["curvature_H_rho"]
@@ -1467,17 +1469,25 @@ class PrincipalCurvature(_Objective):
 
         """
         eq = self.things[0]
-        if self._grid is None:
-            grid = LinearGridFlux(  # getattr statements in case a surface is passed in
-                M=getattr(eq, "M_grid", eq.M * 2),
-                N=getattr(eq, "N_grid", eq.N * 2),
-                NFP=eq.NFP,
-                sym=eq.sym,
-            )
-        else:
+        if hasattr(eq, "L_grid"):  # Equilibrium
+            if self._grid is None:
+                grid = LinearGridFlux(M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP, sym=eq.sym)
+                self._grid = grid
             grid = self._grid
-
-        errorif_wrong_grid(grid, AbstractGridFlux)
+            errorif_wrong_grid(grid, AbstractGridFlux)
+        else:  # FourierRZToroidalSurface
+            if self._grid is None:
+                grid = LinearGridToroidalSurface(
+                    M=eq.M * 2, N=eq.N * 2, NFP=eq.NFP, sym=eq.sym
+                )
+                self._grid = grid
+            grid = self._grid
+            warnif(
+                not isinstance(grid, AbstractGridToroidalSurface),
+                FutureWarning,
+                msg=f"Type {type(grid)} for argument grid is deprecated, "
+                + "an AbstractGridToroidalSurface will be required in the future.",
+            )
 
         self._dim_f = grid.num_nodes
         self._data_keys = ["curvature_k1_rho", "curvature_k2_rho"]
@@ -1605,9 +1615,8 @@ class BScaleLength(_Objective):
         eq = self.things[0]
         if self._grid is None:
             grid = LinearGridFlux(M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP)
-        else:
-            grid = self._grid
-
+            self._grid = grid
+        grid = self._grid
         errorif_wrong_grid(grid, AbstractGridFlux)
 
         self._dim_f = grid.num_nodes
@@ -1739,9 +1748,8 @@ class GoodCoordinates(_Objective):
         eq = self.things[0]
         if self._grid is None:
             grid = QuadratureGridFlux(L=eq.L_grid, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP)
-        else:
-            grid = self._grid
-
+            self._grid = grid
+        grid = self._grid
         errorif_wrong_grid(grid, AbstractGridFlux)
 
         self._dim_f = 2 * grid.num_nodes
@@ -1877,24 +1885,14 @@ class MirrorRatio(_Objective):
 
         """
         eq = self.things[0]
-        from desc.equilibrium import Equilibrium
-        from desc.magnetic_fields import OmnigenousField
-
-        if self._grid is None and isinstance(eq, Equilibrium):
-            grid = LinearGridFlux(
-                M=eq.M_grid,
-                N=eq.N_grid,
-                NFP=eq.NFP,
-                sym=eq.sym,
-            )
-        elif self._grid is None and isinstance(eq, OmnigenousField):
-            grid = LinearGridFlux(
-                theta=2 * eq.M_B,
-                N=2 * eq.N_x,
-                NFP=eq.NFP,
-            )
-        else:
-            grid = self._grid
+        if self._grid is None:
+            if hasattr(eq, "M_grid"):  # Equilibrium
+                grid = LinearGridFlux(M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP, sym=eq.sym)
+                self._grid = grid
+            else:  # OmnigenousField
+                grid = LinearGridFlux(theta=2 * eq.M_B, N=2 * eq.N_x, NFP=eq.NFP)
+                self._grid = grid
+        grid = self._grid
         errorif_wrong_grid(grid, AbstractGridFlux)
 
         self._dim_f = grid.num_rho

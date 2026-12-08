@@ -13,6 +13,7 @@ class AbstractGrid(IOAble, ABC):
     """Base class for collocation grids."""
 
     _io_attrs_ = [
+        "_coordinates",
         "_L",
         "_M",
         "_N",
@@ -94,12 +95,13 @@ class AbstractGrid(IOAble, ABC):
             if period < np.inf:
                 nodes = put(nodes, Index[:, k], nodes[:, k] % period)
         # reduce weights for duplicated nodes
+        dims = 3 - self.coordinates.count("_")  # number of grid dimensions
         _, inverse, counts = np.unique(
             nodes, axis=0, return_inverse=True, return_counts=True
         )
         duplicates = counts[inverse]
         temp_spacing = self.spacing.copy()
-        temp_spacing = (temp_spacing.T / duplicates ** (1 / 3)).T
+        temp_spacing = (temp_spacing.T / duplicates ** (1 / dims)).T
         # scale weights sum to full volume
         dx0 = self.bounds[0][1] - self.bounds[0][0]
         dx1 = self.bounds[1][1] - self.bounds[1][0]
@@ -108,7 +110,7 @@ class AbstractGrid(IOAble, ABC):
         volume = np.prod(dxs[np.nonzero(dxs)])
         temp_spacing[:, np.where(dxs == 0)] = 1
         if temp_spacing.prod(axis=1).sum() and np.abs(volume) < np.inf:
-            temp_spacing *= (volume / temp_spacing.prod(axis=1).sum()) ** (1 / 3)
+            temp_spacing *= (volume / temp_spacing.prod(axis=1).sum()) ** (1 / dims)
         weights = temp_spacing.prod(axis=1)
 
         # Spacing is the differential element used for integration over surfaces.
@@ -196,12 +198,12 @@ class AbstractGrid(IOAble, ABC):
         ----------
         x : ndarray, shape(N,) or shape(N,3)
             Data to reshape.
-        order : str
-            Desired order of axes for returned data. Should be a permutation of
-            ``grid.coordinates``, eg ``order="rtz"`` has the first axis of the returned
-            data correspond to different rho coordinates, the second axis to different
-            theta, etc. ``order="trz"`` would have the first axis correspond to theta,
-            and so on.
+        order : str, len(3)
+            Desired order of axes for returned data. Must be a permutation of
+            ``self.coordinates``, including underscores for unused coordinates.
+            e.g. ``order="rtz"`` has the first axis of the returned data correspond to
+            different rho coordinates, the second axis to different theta, etc.
+            ``order="trz"`` would have the first axis correspond to theta, and so on.
 
         Returns
         -------
@@ -229,7 +231,10 @@ class AbstractGrid(IOAble, ABC):
         x = x.reshape(shape, order="F")
         # swap to change shape from trz/arz to rtz/raz etc.
         x = x.swapaxes(1, 0)
-        newax = [_replace_(self.coordinates).index(c) for c in _replace_(order)]
+        newax = [
+            _replace_underscores(self.coordinates).index(c)
+            for c in _replace_underscores(order)
+        ]
         if vec:
             newax += (3,)
         x = x.transpose(newax)
@@ -246,11 +251,11 @@ class AbstractGrid(IOAble, ABC):
         x : ndarray, shape(n1, n2, n3,...)
             Data to reshape.
         order : str
-            Order of axes for input data. Should be a permutation of
-            ``grid.coordinates``, eg ``order="rtz"`` has the first axis of the data
-            correspond to different rho coordinates, the second axis to different
-            theta, etc. ``order="trz"`` would have the first axis correspond to theta,
-            and so on.
+            Order of axes for input data. Must be a permutation of ``self.coordinates``,
+            including underscores for unused coordinates. e.g. ``order="rtz"`` has the
+            first axis of the data correspond to different rho coordinates, the second
+            axis to different theta, etc. ``order="trz"`` would have the first axis
+            correspond to theta, and so on.
 
         Returns
         -------
@@ -276,7 +281,10 @@ class AbstractGrid(IOAble, ABC):
         )
         vec = x.ndim == 4
         # reshape to radial/poloidal/toroidal
-        newax = tuple(_replace_(order).index(c) for c in _replace_(self.coordinates))
+        newax = tuple(
+            _replace_underscores(order).index(c)
+            for c in _replace_underscores(self.coordinates)
+        )
         if vec:
             newax += (3,)
         x = x.transpose(newax)
@@ -366,17 +374,17 @@ class AbstractGrid(IOAble, ABC):
     @property
     def L(self):
         """int: x0 coordinate resolution."""
-        return self.__dict__.setdefault("_L", 0)
+        return getattr(self, "_L", 0)
 
     @property
     def M(self):
         """int: x1 coordinate resolution."""
-        return self.__dict__.setdefault("_M", 0)
+        return getattr(self, "_M", 0)
 
     @property
     def N(self):
         """int: x2 coordinate resolution."""
-        return self.__dict__.setdefault("_N", 0)
+        return getattr(self, "_N", 0)
 
     @property
     def nodes(self):
@@ -519,7 +527,7 @@ class AbstractGrid(IOAble, ABC):
         the reshaped grid:
         nodes.reshape((num_x1, num_x0, num_x2, 3), order="F").
         """
-        return self.__dict__.setdefault("_is_meshgrid", False)
+        return getattr(self, "_is_meshgrid", False)
 
     @property
     def fft_x1(self):
@@ -542,12 +550,12 @@ class AbstractGrid(IOAble, ABC):
         Tensor product grid with uniformly spaced points in the x1 and x2 coordinates.
         """
         # TODO: GitHub issue 1243?
-        return self.__dict__.setdefault(
-            "_can_fft2", self.is_meshgrid and self.fft_x1 and self.fft_x2
+        return getattr(
+            self, "_can_fft2", self.is_meshgrid and self.fft_x1 and self.fft_x2
         )
 
 
-def _replace_(old):
+def _replace_underscores(old):
     """Replace '_' with unique ints in coordinate strings."""
     i = 0
     new = []

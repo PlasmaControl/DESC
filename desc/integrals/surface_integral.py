@@ -5,7 +5,12 @@ https://desc-docs.readthedocs.io/en/latest/notebooks/dev_guide/grid.html.
 """
 
 from desc.backend import cond, fori_loop, jnp, put
-from desc.grid import ConcentricGridFlux, LinearGridFlux
+from desc.grid import (
+    ConcentricGridFlux,
+    LinearGridCurve,
+    LinearGridFlux,
+    LinearGridToroidalSurface,
+)
 from desc.utils import errorif, safediv, warnif
 
 # TODO (#1389): Make the surface integral stuff objects with a callable method instead
@@ -46,10 +51,17 @@ def _get_grid_surface(grid, surface_label):
         has_endpoint_dupe = False
     elif surface_label == "x1":
         spacing = grid.spacing[:, [0, 2]]
-        has_endpoint_dupe = isinstance(grid, LinearGridFlux) and grid._poloidal_endpoint
+        has_endpoint_dupe = (
+            isinstance(grid, LinearGridFlux)
+            or isinstance(grid, LinearGridToroidalSurface)
+        ) and grid._x1_endpoint
     else:
         spacing = grid.spacing[:, :2]
-        has_endpoint_dupe = isinstance(grid, LinearGridFlux) and grid._toroidal_endpoint
+        has_endpoint_dupe = (
+            isinstance(grid, LinearGridCurve)
+            or isinstance(grid, LinearGridFlux)
+            or isinstance(grid, LinearGridToroidalSurface)
+        ) and grid._x2_endpoint
     has_idx = hasattr(grid, f"num_x{surface_label_axis}") and hasattr(
         grid, f"_inverse_x{surface_label_axis}_idx"
     )
@@ -61,8 +73,8 @@ def _get_grid_surface(grid, surface_label):
 def line_integrals(
     grid,
     q=jnp.array([1.0]),
-    line_label="x1",
-    fix_surface=("x0", 1.0),
+    line_label="poloidal",
+    fix_surface=("rho", 1.0),
     expand_out=True,
     tol=1e-14,
 ):
@@ -75,17 +87,16 @@ def line_integrals(
 
     Notes
     -----
-        It is assumed that the integration curve has length 1 when the line
-        label is rho and length 2π when the line label is theta or zeta.
-        You may want to multiply the input by the line length Jacobian.
+    It is assumed that the integration curve has length 1 when the line label is rho and
+    length 2π when the line label is theta or zeta. You may want to multiply the input
+    by the line length Jacobian.
 
-        The grid must have nodes on the specified surface in ``fix_surface``.
+    The grid must have nodes on the specified surface in ``fix_surface``.
 
-        Correctness is not guaranteed on grids with duplicate nodes.
-        An attempt to print a warning is made if the given grid has duplicate
-        nodes and is one of the predefined grid types
-        (``Linear``, ``Concentric``, ``Quadrature``).
-        If the grid is custom, no attempt is made to warn.
+    Correctness is not guaranteed on grids with duplicate nodes. An attempt to print a
+    warning is made if the given grid has duplicate nodes and is one of the predefined
+    grid types (``Linear``, ``Concentric``, ``Quadrature``).
+    If the grid is custom, no attempt is made to warn.
 
     Parameters
     ----------
@@ -152,7 +163,7 @@ def line_integrals(
 
 
 def surface_integrals(
-    grid, q=jnp.array([1.0]), surface_label="x0", expand_out=True, tol=1e-14
+    grid, q=jnp.array([1.0]), surface_label="rho", expand_out=True, tol=1e-14
 ):
     """Compute a surface integral for each surface in the grid.
 
@@ -193,7 +204,7 @@ def surface_integrals(
     return surface_integrals_map(grid, surface_label, expand_out, tol)(q)
 
 
-def surface_integrals_map(grid, surface_label="x0", expand_out=True, tol=1e-14):
+def surface_integrals_map(grid, surface_label="rho", expand_out=True, tol=1e-14):
     """Returns a method to compute any surface integral for each surface in the grid.
 
     Parameters
@@ -241,7 +252,7 @@ def surface_integrals_map(grid, surface_label="x0", expand_out=True, tol=1e-14):
         unique_size, inverse_idx, spacing, has_endpoint_dupe, has_idx = (
             _get_grid_surface(grid, surface_label)
         )
-        spacing = jnp.prod(jnp.where(spacing == 0, 1, spacing), axis=1)  # nonzero prod
+        spacing = jnp.prod(spacing, axis=1)
 
         if has_idx:
             # The ith row of masks is True only at the indices which correspond to the
@@ -328,7 +339,7 @@ def surface_averages(
     grid,
     q,
     sqrt_g=jnp.array([1.0]),
-    surface_label="x0",
+    surface_label="rho",
     denominator=None,
     expand_out=True,
     tol=1e-14,
@@ -382,7 +393,7 @@ def surface_averages(
     )
 
 
-def surface_averages_map(grid, surface_label="x0", expand_out=True, tol=1e-14):
+def surface_averages_map(grid, surface_label="rho", expand_out=True, tol=1e-14):
     """Returns a method to compute any surface average for each surface in the grid.
 
     Parameters
@@ -408,6 +419,7 @@ def surface_averages_map(grid, surface_label="x0", expand_out=True, tol=1e-14):
         ``function(q, sqrt_g)``.
 
     """
+    surface_label = grid.get_label(surface_label)
     surface_label_axis = grid.get_label_axis(surface_label)
     has_idx = hasattr(grid, f"num_x{surface_label_axis}") and hasattr(
         grid, f"_inverse_x{surface_label_axis}_idx"
@@ -480,7 +492,7 @@ def surface_averages_map(grid, surface_label="x0", expand_out=True, tol=1e-14):
     return _surface_averages
 
 
-def surface_integrals_transform(grid, surface_label="x0"):
+def surface_integrals_transform(grid, surface_label="rho"):
     """Returns a method to compute any integral transform over each surface in grid.
 
     The returned method takes an array input ``q`` and returns an array output.
@@ -566,7 +578,7 @@ def surface_variance(
     q,
     weights=jnp.array([1.0]),
     bias=False,
-    surface_label="x0",
+    surface_label="rho",
     expand_out=True,
     tol=1e-14,
 ):
@@ -673,7 +685,7 @@ def surface_variance(
         return variance
 
 
-def surface_max(grid, x, surface_label="x0"):
+def surface_max(grid, x, surface_label="rho"):
     """Get the max of x for each surface in the grid.
 
     Parameters
@@ -696,7 +708,7 @@ def surface_max(grid, x, surface_label="x0"):
     return -surface_min(grid, -x, surface_label)
 
 
-def surface_min(grid, x, surface_label="x0"):
+def surface_min(grid, x, surface_label="rho"):
     """Get the min of x for each surface in the grid.
 
     Parameters

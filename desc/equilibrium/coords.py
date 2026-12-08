@@ -428,7 +428,7 @@ def _partial_sum(lmbda, L_lmn, omega, W_lmn, iota):
     W_lmn : jnp.ndarray
         FourierZernikeBasis basis coefficients for ω.
     iota : jnp.ndarray
-        Shape (lmbda.grid.num_rho, )
+        Shape (lmbda.grid.num_rho,)
 
     Returns
     -------

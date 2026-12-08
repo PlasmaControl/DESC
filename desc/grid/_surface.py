@@ -3,7 +3,7 @@
 import numpy as np
 
 from desc.backend import jnp
-from desc.utils import check_nonnegint, check_posint, errorif
+from desc.utils import check_nonnegint, check_posint, errorif, warnif
 
 from ._core import AbstractGrid
 from ._utils import _create_linear_nodes
@@ -180,8 +180,8 @@ class LinearGridToroidalSurface(AbstractGridToroidalSurface):
 
     _io_attrs_ = AbstractGridToroidalSurface._io_attrs_ + [
         "_endpoint",
-        "_poloidal_endpoint",
-        "_toroidal_endpoint",
+        "_x1_endpoint",
+        "_x2_endpoint",
     ]
 
     _static_attrs = AbstractGridToroidalSurface._static_attrs + ["_endpoint"]
@@ -208,8 +208,8 @@ class LinearGridToroidalSurface(AbstractGridToroidalSurface):
         self._fft_x1 = False
         self._fft_x2 = False
         self._can_fft2 = not sym and not endpoint
-        self._poloidal_endpoint = False
-        self._toroidal_endpoint = False
+        self._x1_endpoint = False
+        self._x2_endpoint = False
 
         self._nodes, self._spacing = self._create_nodes(
             M=M,
@@ -272,9 +272,9 @@ class LinearGridToroidalSurface(AbstractGridToroidalSurface):
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             node coordinates, in (rho,theta,zeta)
-        spacing : ndarray of float, size(num_nodes,3)
+        spacing : ndarray of float, shape(num_nodes,3)
             node spacing, based on local volume around the node
 
         """
@@ -291,32 +291,29 @@ class LinearGridToroidalSurface(AbstractGridToroidalSurface):
         )
         # zeta
         z, dz, self._fft_x2 = _create_linear_nodes(
-            N, zeta, zeta_period, endpoint, NFP=NFP
-        )
-
-        self._poloidal_endpoint = (
-            t.size > 0
-            and np.isclose(t[0], 0, atol=1e-12)
-            and np.isclose(t[-1], theta_period, atol=1e-12)
-        )
-        self._toroidal_endpoint = (
-            z.size > 0
-            and np.isclose(z[0], 0, atol=1e-12)
-            and np.isclose(z[-1], zeta_period, atol=1e-12)
+            N, zeta, zeta_period, endpoint, NFP=NFP, period_err=True
         )
 
         _ = np.zeros(1)
-        d_ = np.zeros_like(_)
+        d_ = np.ones_like(_)
 
+        self._x1_endpoint = (
+            t.size > 1
+            and np.isclose(t[0], 0, atol=1e-12)
+            and np.isclose(t[-1], theta_period, atol=1e-12)
+        )
+        self._x2_endpoint = (
+            z.size > 1
+            and np.isclose(z[0], 0, atol=1e-12)
+            and np.isclose(z[-1], zeta_period, atol=1e-12)
+        )
         # if only one theta or one zeta point, can have endpoint=True if the other
         # coordinate is a full array
-        self._endpoint = (self._poloidal_endpoint or (t.size == 1 and z.size > 1)) and (
-            self._toroidal_endpoint or (z.size == 1 and t.size > 1)
+        self._endpoint = (self._x1_endpoint or (t.size == 1 and z.size > 1)) and (
+            self._x2_endpoint or (z.size == 1 and t.size > 1)
         )
         self._can_fft2 = (
-            self._can_fft2
-            and not self._poloidal_endpoint
-            and not self._toroidal_endpoint
+            self._can_fft2 and not self._x1_endpoint and not self._x2_endpoint
         )
 
         _, t, z = map(np.ravel, np.meshgrid(_, t, z, indexing="ij"))
@@ -385,15 +382,16 @@ class CustomGridToroidalSurface(AbstractGridToroidalSurface):
 
     Parameters
     ----------
-    nodes : ndarray of float, size(num_nodes,2) or size(num_nodes,3)
+    nodes : ndarray of float, shape(num_nodes,2) or shape(num_nodes,3)
         Node coordinates, in (_,theta,zeta).
         If an array with three columns is given, the first column will be ignored.
-    spacing : ndarray of float, size(num_nodes,)
+    spacing : ndarray of float, shape(num_nodes,2)
         Spacing between each node.
-    weights : ndarray of float, size(num_nodes,)
+    weights : ndarray of float, shape(num_nodes,)
         Quadrature weights for each node.
     NFP : int
         Number of field periods (Default = 1).
+        Change this only if your nodes are placed within one field period.
     sort : bool
         Whether to sort the nodes.
     is_meshgrid : bool
@@ -414,7 +412,6 @@ class CustomGridToroidalSurface(AbstractGridToroidalSurface):
     def __init__(
         self,
         nodes,
-        *,
         spacing=None,
         weights=None,
         NFP=1,
@@ -424,16 +421,24 @@ class CustomGridToroidalSurface(AbstractGridToroidalSurface):
         **kwargs,
     ):
         nodes = jnp.atleast_2d(jnp.asarray(nodes))
-        assert len(nodes.shape) == 2
-        assert nodes.shape[1] in [2, 3]
+        errorif(not len(nodes.shape) == 2, ValueError, "nodes must be a 2D array")
+        errorif(
+            not nodes.shape[1] in [2, 3], ValueError, "nodes must have 2 or 3 columns"
+        )
         if nodes.shape[1] == 2:  # pad nodes if only 2 columns
             nodes = jnp.pad(nodes, ((0, 0), (1, 0)))
         self._nodes = self._create_nodes(nodes)
 
         if spacing is not None:
             spacing = jnp.atleast_2d(jnp.asarray(spacing))
-            assert len(spacing.shape) == 2
-            assert spacing.shape[1] in [2, 3]
+            errorif(
+                not len(spacing.shape) == 2, ValueError, "spacing must be a 2D array"
+            )
+            errorif(
+                not spacing.shape[1] in [2, 3],
+                ValueError,
+                "spacing must have 2 or 3 columns",
+            )
             if spacing.shape[1] == 2:  # pad spacing if only 2 columns
                 spacing = jnp.pad(spacing, ((0, 0), (1, 0)))
             self._spacing = spacing.reshape(self.nodes.shape).astype(float)
@@ -485,6 +490,10 @@ class CustomGridToroidalSurface(AbstractGridToroidalSurface):
         )
         self._N = self.num_x2 // 2 if hasattr(self, "num_x2") else 0
 
+        warnif(
+            self.NFP > 1 and np.any(self.nodes[:, 2] > self.period[2]),
+            msg="Toroidal nodes are not within a single field period for NFP>1.",
+        )
         errorif(len(kwargs), ValueError, f"Got unexpected kwargs {kwargs.keys()}.")
 
     def _create_nodes(self, nodes):
@@ -492,12 +501,12 @@ class CustomGridToroidalSurface(AbstractGridToroidalSurface):
 
         Parameters
         ----------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             Node coordinates, in (_,theta,zeta).
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             Node coordinates, in (_,theta,zeta).
 
         """

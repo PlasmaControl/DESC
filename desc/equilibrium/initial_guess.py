@@ -8,7 +8,7 @@ import numpy as np
 from desc.backend import fori_loop, jit, jnp, put
 from desc.basis import zernike_radial
 from desc.geometry import FourierRZCurve, Surface
-from desc.grid import AbstractGrid, CustomGridFlux
+from desc.grid import AbstractGrid, AbstractGridFlux, CustomGridFlux
 from desc.io import load
 from desc.objectives import (
     FixThetaSFL,
@@ -17,7 +17,7 @@ from desc.objectives import (
     get_fixed_boundary_constraints,
 )
 from desc.transform import Transform
-from desc.utils import copy_coeffs, warnif
+from desc.utils import copy_coeffs, errorif_wrong_grid, warnif
 
 
 def set_initial_guess(eq, *args, ensure_nested=True):  # noqa: C901
@@ -214,13 +214,19 @@ def set_initial_guess(eq, *args, ensure_nested=True):  # noqa: C901
 
         elif nargs > 2:  # assume we got nodes and ndarray of points
             grid = args[0]
+            if not isinstance(grid, AbstractGrid):
+                grid = CustomGridFlux(grid, sort=False)
+            errorif_wrong_grid(grid, AbstractGridFlux, msg_arg="args[0]")
             R = args[1]
-            eq.R_lmn = _initial_guess_points(grid, R, eq.R_basis)
+            R_transform = Transform(grid, eq.R_basis, build=False, build_pinv=True)
+            eq.R_lmn = R_transform.fit(R)
             Z = args[2]
-            eq.Z_lmn = _initial_guess_points(grid, Z, eq.Z_basis)
+            Z_transform = Transform(grid, eq.Z_basis, build=False, build_pinv=True)
+            eq.Z_lmn = Z_transform.fit(Z)
             if nargs > 3:
                 lmbda = args[3]
-                eq.L_lmn = _initial_guess_points(grid, lmbda, eq.L_basis)
+                L_transform = Transform(grid, eq.L_basis, build=False, build_pinv=True)
+                eq.L_lmn = L_transform.fit(lmbda)
             else:
                 eq.L_lmn = jnp.zeros(eq.L_basis.num_modes)
 
@@ -347,29 +353,4 @@ def _initial_guess_surface(x_basis, b_lmn, b_basis, axis=None, mode=None, coord=
     else:
         raise ValueError("Boundary mode should be either 'lcfs' or 'poincare'.")
 
-    return x_lmn
-
-
-def _initial_guess_points(nodes, x, x_basis):
-    """Create an initial guess based on locations of flux surfaces in real space.
-
-    Parameters
-    ----------
-    nodes : AbstractGridFlux or ndarray, shape(k,3)
-        Locations in flux coordinates where real space coordinates are given.
-    x : ndarray, shape(k,)
-        R, Z or lambda values at specified nodes.
-    x_basis : Basis
-        Spectral basis for x (R, Z or lambda)
-
-    Returns
-    -------
-    x_lmn : ndarray
-        Vector of flux surface coefficients associated with x_basis.
-
-    """
-    if not isinstance(nodes, AbstractGrid):
-        nodes = CustomGridFlux(nodes, sort=False)
-    transform = Transform(nodes, x_basis, build=False, build_pinv=True)
-    x_lmn = transform.fit(x)
     return x_lmn

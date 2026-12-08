@@ -4,8 +4,8 @@ import numpy as np
 
 from desc.compute.utils import _compute as compute_fun
 from desc.compute.utils import get_profiles, get_transforms
-from desc.grid import LinearGridFlux
-from desc.utils import Timer, warnif
+from desc.grid import AbstractGridFlux, LinearGridFlux
+from desc.utils import Timer, errorif_wrong_grid, warnif
 
 from .normalization import compute_scaling_factors
 from .objective_funs import _Objective, collect_docs
@@ -100,6 +100,8 @@ class Pressure(_Objective):
             )
         else:
             grid = self._grid
+
+        errorif_wrong_grid(grid, AbstractGridFlux)
 
         self._target, self._bounds = _parse_callable_target_bounds(
             self._target, self._bounds, grid.nodes[grid.unique_rho_idx]
@@ -237,6 +239,7 @@ class RotationalTransform(_Objective):
         else:
             grid = self._grid
 
+        errorif_wrong_grid(grid, AbstractGridFlux)
         warnif(
             (eq.iota is None) and ((grid.num_theta * (1 + eq.sym)) < 2 * eq.M),
             RuntimeWarning,
@@ -384,6 +387,7 @@ class Shear(_Objective):
         else:
             grid = self._grid
 
+        errorif_wrong_grid(grid, AbstractGridFlux)
         warnif(
             (eq.iota is None) and ((grid.num_theta * (1 + eq.sym)) < 2 * eq.M),
             RuntimeWarning,
@@ -523,6 +527,7 @@ class ToroidalCurrent(_Objective):
         else:
             grid = self._grid
 
+        errorif_wrong_grid(grid, AbstractGridFlux)
         warnif(
             (eq.current is None) and ((grid.num_theta * (1 + eq.sym)) < 2 * eq.M),
             RuntimeWarning,

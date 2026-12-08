@@ -3,7 +3,7 @@
 import numpy as np
 
 from desc.backend import jnp
-from desc.utils import check_nonnegint, check_posint, errorif
+from desc.utils import check_nonnegint, check_posint, errorif, warnif
 
 from ._core import AbstractGrid
 from ._utils import _create_linear_nodes
@@ -88,6 +88,7 @@ class LinearGridCurve(AbstractGridCurve):
         Grid resolution, for coordinate s.
     NFP : int
         Number of field periods (Default = 1).
+        NFP > 1 is only sensical for curves with s = phi.
     endpoint : bool
         If True, s=0 is duplicated after a full period.
         Should be False for use with FFT. (Default = False).
@@ -99,7 +100,7 @@ class LinearGridCurve(AbstractGridCurve):
         due to sorting and/or modding to the periodicity of the coordinate bounds.
     """
 
-    _io_attrs_ = AbstractGridCurve._io_attrs_ + ["_endpoint"]
+    _io_attrs_ = AbstractGridCurve._io_attrs_ + ["_x2_endpoint", "_endpoint"]
 
     _static_attrs = AbstractGridCurve._static_attrs + ["_endpoint"]
 
@@ -118,6 +119,7 @@ class LinearGridCurve(AbstractGridCurve):
         self._fft_x1 = False
         self._fft_x2 = False
         self._can_fft2 = not endpoint
+        self._x2_endpoint = False
 
         self._nodes, self._spacing = self._create_nodes(
             N=N, NFP=NFP, endpoint=endpoint, s=s
@@ -145,6 +147,7 @@ class LinearGridCurve(AbstractGridCurve):
             Grid resolution.
         NFP : int
             Number of field periods (Default = 1).
+            NFP > 1 is only sensical for curves with s = phi.
         endpoint : bool
             If True, s=0 is duplicated after a full period.
             Should be False for use with FFT. (Default = False).
@@ -155,9 +158,9 @@ class LinearGridCurve(AbstractGridCurve):
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             node coordinates, in (_,_,s)
-        spacing : ndarray of float, size(num_nodes,3)
+        spacing : ndarray of float, shape(num_nodes,3)
             node spacing, based on local volume around the node
 
         """
@@ -167,16 +170,19 @@ class LinearGridCurve(AbstractGridCurve):
         s_period = self.period[2]
 
         # curve coordinate s
-        ss, ds, self._fft_x2 = _create_linear_nodes(N, s, s_period, endpoint, NFP=NFP)
+        ss, ds, self._fft_x2 = _create_linear_nodes(
+            N, s, s_period, endpoint, NFP=NFP, period_err=True
+        )
 
         _ = np.zeros(1)
-        d_ = np.zeros_like(_)
+        d_ = np.ones_like(_)
 
-        self._endpoint = (
+        self._x2_endpoint = (
             (ss.size > 1)
             and np.isclose(ss[0], 0, atol=1e-12)
             and np.isclose(ss[-1], s_period, atol=1e-12)
         )
+        self._endpoint = self._x2_endpoint
         self._can_fft2 = not self._endpoint
 
         _, _, ss = map(np.ravel, np.meshgrid(_, _, ss, indexing="ij"))
@@ -195,6 +201,7 @@ class LinearGridCurve(AbstractGridCurve):
             New grid resolution, for coordinate s.
         NFP : int
             New number of field periods.
+            NFP > 1 is only sensical for curves with s = phi.
 
         """
         if NFP is None:
@@ -236,14 +243,15 @@ class CustomGridCurve(AbstractGridCurve):
 
     Parameters
     ----------
-    nodes : ndarray of float, size(num_nodes,1) or size(num_nodes,3)
+    nodes : ndarray of float, shape(num_nodes,) or shape(num_nodes,x) where x = 1 or 3
         Node coordinates, in (_,_,s).
-    spacing : ndarray of float, size(num_nodes,)
+    spacing : ndarray of float, shape(num_nodes,) or shape(num_nodes,x) where x = 1 or 3
         Spacing between each node.
-    weights : ndarray of float, size(num_nodes,)
+    weights : ndarray of float, shape(num_nodes,)
         Quadrature weights for each node.
     NFP : int
-        Number of field periods (Default = 1).
+        Number of field periods (Default = 1). NFP > 1 is only sensical for curves with
+        s = phi. Change this only if your nodes are placed within one field period.
     sort : bool
         Whether to sort the nodes.
     jitable : bool
@@ -259,7 +267,6 @@ class CustomGridCurve(AbstractGridCurve):
     def __init__(
         self,
         nodes,
-        *,
         spacing=None,
         weights=None,
         NFP=1,
@@ -267,17 +274,33 @@ class CustomGridCurve(AbstractGridCurve):
         jitable=False,
         **kwargs,
     ):
-        nodes = jnp.atleast_2d(jnp.asarray(nodes))
-        assert len(nodes.shape) == 2
-        assert nodes.shape[1] in [1, 3]
+        nodes = jnp.asarray(nodes)
+        nodes = (
+            jnp.atleast_2d(nodes).T if len(nodes.shape) == 1 else jnp.atleast_2d(nodes)
+        )
+        errorif(not len(nodes.shape) == 2, ValueError, "nodes must be a 2D array")
+        errorif(
+            not nodes.shape[1] in [1, 3], ValueError, "nodes must have 1 or 3 columns"
+        )
         if nodes.shape[1] == 1:  # pad nodes if only 1 column
             nodes = jnp.pad(nodes, ((0, 0), (2, 0)))
         self._nodes = self._create_nodes(nodes)
 
         if spacing is not None:
-            spacing = jnp.atleast_2d(jnp.asarray(spacing))
-            assert len(spacing.shape) == 2
-            assert spacing.shape[1] in [1, 3]
+            spacing = jnp.asarray(spacing)
+            spacing = (
+                jnp.atleast_2d(spacing).T
+                if len(spacing.shape) == 1
+                else jnp.atleast_2d(spacing)
+            )
+            errorif(
+                not len(spacing.shape) == 2, ValueError, "spacing must be a 2D array"
+            )
+            errorif(
+                not spacing.shape[1] in [1, 3],
+                ValueError,
+                "spacing must have 1 or 3 columns",
+            )
             if spacing.shape[1] == 1:  # pad spacing if only 1 column
                 spacing = jnp.pad(spacing, ((0, 0), (2, 0)))
             self._spacing = spacing.reshape(self.nodes.shape).astype(float)
@@ -323,6 +346,10 @@ class CustomGridCurve(AbstractGridCurve):
 
         self._N = self.num_x2 // 2 if hasattr(self, "num_x2") else 0
 
+        warnif(
+            self.NFP > 1 and np.any(self.nodes[:, 2] > self.period[2]),
+            msg="Nodes are not within a single field period for NFP>1.",
+        )
         errorif(len(kwargs), ValueError, f"Got unexpected kwargs {kwargs.keys()}.")
 
     def _create_nodes(self, nodes):
@@ -330,12 +357,12 @@ class CustomGridCurve(AbstractGridCurve):
 
         Parameters
         ----------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             Node coordinates, in (_,_,s).
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             Node coordinates, in (_,_,s).
 
         """

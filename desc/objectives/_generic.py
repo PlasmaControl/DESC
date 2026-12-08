@@ -15,11 +15,12 @@ from desc.backend import (
 from desc.compute import data_index
 from desc.compute.utils import _compute as compute_fun
 from desc.compute.utils import _parse_parameterization, get_profiles, get_transforms
-from desc.grid import QuadratureGridFlux
+from desc.grid import AbstractGridFlux, QuadratureGridFlux
 from desc.optimizable import OptimizableCollection
 from desc.utils import (
     broadcast_tree,
     errorif,
+    errorif_wrong_grid,
     getsource,
     jaxify,
     parse_argname_change,
@@ -28,6 +29,10 @@ from desc.utils import (
 
 from .linear_objectives import _FixedObjective
 from .objective_funs import _Objective, collect_docs
+
+# Quantities that depend on only one of the coordinates (rho, theta, zeta), keyed by
+# their ``coordinates`` in ``data_index``, and the surface label that ``Grid`` uses.
+_SURFACE_LABELS = {"r": "rho", "t": "poloidal", "z": "zeta"}
 
 
 class ExternalObjective(_Objective):
@@ -220,6 +225,9 @@ class GenericObjective(_Objective):
     (like "mirror ratio"), ``GenericObjective`` will detect this and only return
     the unique values, one per flux surface, instead of the values corresponding to
     every node of the passed-in grid (which may be 3-D as explained above).
+    Likewise, a quantity that is only a function of the poloidal angle theta
+    (like "theta") or only a function of the toroidal angle zeta (like "A(z)")
+    returns one value per unique theta or zeta value of the grid.
 
     Finally, this objective is intended for quantities computed in native DESC flux
     coordinates (rho, theta, zeta). For quantities which require more complicated
@@ -326,11 +334,16 @@ class GenericObjective(_Objective):
             )
         else:
             grid = self._grid
+        # TODO: check grids for other thing types
+        if self._p == "desc.equilibrium.equilibrium.Equilibrium":
+            errorif_wrong_grid(grid, AbstractGridFlux)
 
         if data_index[self._p][self.f]["dim"] == 0:
             self._dim_f = 1
-        elif data_index[self._p][self.f]["coordinates"] == "r":
-            self._dim_f = grid.num_rho
+        elif self._coordinates in _SURFACE_LABELS:
+            # constant on the other two coordinates, so only the unique values remain
+            label = _SURFACE_LABELS[self._coordinates]
+            self._dim_f = getattr(grid, f"num_{label}")
         else:
             self._dim_f = grid.num_nodes * np.prod(data_index[self._p][self.f]["dim"])
         profiles = get_profiles(self.f, obj=thing, grid=grid)
@@ -370,8 +383,9 @@ class GenericObjective(_Objective):
             **self._compute_kwargs,
         )
         f = data[self.f]
-        if self._coordinates == "r":
-            f = constants["transforms"]["grid"].compress(f, surface_label="rho")
+        if self._coordinates in _SURFACE_LABELS:
+            grid = constants["transforms"]["grid"]
+            f = grid.compress(f, surface_label=_SURFACE_LABELS[self._coordinates])
         return f.flatten(order="F")  # so that default quad weights line up correctly.
 
 

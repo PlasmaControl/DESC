@@ -39,6 +39,14 @@ class AbstractGridFlux(AbstractGrid):
         self._NFP = int(self._NFP)
 
         # backwards compatibility
+        (
+            self._unique_x0_idx,
+            self._inverse_x0_idx,
+            self._unique_x1_idx,
+            self._inverse_x1_idx,
+            self._unique_x2_idx,
+            self._inverse_x2_idx,
+        ) = self._find_unique_inverse_nodes()
         if hasattr(self, "_unique_rho_idx"):
             self._unique_x0_idx = self._unique_rho_idx
             del self._unique_rho_idx
@@ -63,6 +71,12 @@ class AbstractGridFlux(AbstractGrid):
         if hasattr(self, "_inverse_zeta_idx"):
             self._inverse_x2_idx = self._inverse_zeta_idx
             del self._inverse_zeta_idx
+        if hasattr(self, "_fft_poloidal"):
+            self._fft_x1 = self._fft_poloidal
+            del self._fft_poloidal
+        if hasattr(self, "_fft_toroidal"):
+            self._fft_x2 = self._fft_toroidal
+            del self._fft_toroidal
 
     def _enforce_symmetry(self):
         """Remove unnecessary nodes assuming poloidal symmetry.
@@ -256,10 +270,11 @@ class AbstractGridFlux(AbstractGrid):
     @property
     def period(self):
         """Periodicity of coordinates."""
-        if self.coordinates[1] == "a":
-            return (np.inf, np.inf, np.inf)
-        else:
-            return (np.inf, 2 * np.pi, 2 * np.pi / self.NFP)
+        return (
+            (np.inf, np.inf, np.inf)
+            if self.coordinates[1] == "a"
+            else (np.inf, 2 * np.pi, 2 * np.pi / self.NFP)
+        )
 
     @property
     def num_rho(self):
@@ -466,8 +481,8 @@ class LinearGridFlux(AbstractGridFlux):
 
     _io_attrs_ = AbstractGridFlux._io_attrs_ + [
         "_endpoint",
-        "_poloidal_endpoint",
-        "_toroidal_endpoint",
+        "_x1_endpoint",
+        "_x2_endpoint",
     ]
 
     _static_attrs = AbstractGridFlux._static_attrs + ["_endpoint"]
@@ -499,8 +514,8 @@ class LinearGridFlux(AbstractGridFlux):
         self._fft_x1 = False
         self._fft_x2 = False
         self._can_fft2 = not sym and not endpoint
-        self._poloidal_endpoint = False
-        self._toroidal_endpoint = False
+        self._x1_endpoint = False
+        self._x2_endpoint = False
 
         self._nodes, self._spacing = self._create_nodes(
             L=L,
@@ -578,9 +593,9 @@ class LinearGridFlux(AbstractGridFlux):
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             node coordinates, in (rho,theta,zeta)
-        spacing : ndarray of float, size(num_nodes,3)
+        spacing : ndarray of float, shape(num_nodes,3)
             node spacing, based on local volume around the node
 
         """
@@ -615,28 +630,26 @@ class LinearGridFlux(AbstractGridFlux):
         )
         # zeta
         z, dz, self._fft_x2 = _create_linear_nodes(
-            N, zeta, zeta_period, endpoint, NFP=NFP
+            N, zeta, zeta_period, endpoint, NFP=NFP, period_err=True
         )
 
-        self._poloidal_endpoint = (
-            t.size > 0
+        self._x1_endpoint = (
+            t.size > 1
             and np.isclose(t[0], 0, atol=1e-12)
             and np.isclose(t[-1], theta_period, atol=1e-12)
         )
-        self._toroidal_endpoint = (
-            z.size > 0
+        self._x2_endpoint = (
+            z.size > 1
             and np.isclose(z[0], 0, atol=1e-12)
             and np.isclose(z[-1], zeta_period, atol=1e-12)
         )
         # if only one theta or one zeta point, can have endpoint=True if the other
         # coordinate is a full array
-        self._endpoint = (self._poloidal_endpoint or (t.size == 1 and z.size > 1)) and (
-            self._toroidal_endpoint or (z.size == 1 and t.size > 1)
+        self._endpoint = (self._x1_endpoint or (t.size == 1 and z.size > 1)) and (
+            self._x2_endpoint or (z.size == 1 and t.size > 1)
         )
         self._can_fft2 = (
-            self._can_fft2
-            and not self._poloidal_endpoint
-            and not self._toroidal_endpoint
+            self._can_fft2 and not self._x1_endpoint and not self._x2_endpoint
         )
 
         r, t, z = map(np.ravel, np.meshgrid(r, t, z, indexing="ij"))
@@ -771,9 +784,9 @@ class QuadratureGridFlux(AbstractGridFlux):
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             node coordinates, in (rho,theta,zeta)
-        spacing : ndarray of float, size(num_nodes,3)
+        spacing : ndarray of float, shape(num_nodes,3)
             node spacing, based on local volume around the node
 
         """
@@ -950,9 +963,9 @@ class ConcentricGridFlux(AbstractGridFlux):
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes, 3)
+        nodes : ndarray of float, shape(num_nodes, 3)
             node coordinates, in (rho,theta,zeta)
-        spacing : ndarray of float, size(num_nodes,3)
+        spacing : ndarray of float, shape(num_nodes,3)
             node spacing, based on local volume around the node
 
         """
@@ -1085,11 +1098,11 @@ class CustomGridFlux(AbstractGridFlux):
 
     Parameters
     ----------
-    nodes : ndarray of float, size(num_nodes,3)
+    nodes : ndarray of float, shape(num_nodes,3)
         Node coordinates, in (rho,theta,zeta)
-    spacing : ndarray of float, size(num_nodes, 3)
+    spacing : ndarray of float, shape(num_nodes, 3)
         Spacing between nodes in each direction.
-    weights : ndarray of float, size(num_nodes, )
+    weights : ndarray of float, shape(num_nodes, )
         Quadrature weights for each node.
     coordinates : str
         Coordinates that are specified by the nodes.
@@ -1126,7 +1139,6 @@ class CustomGridFlux(AbstractGridFlux):
     def __init__(
         self,
         nodes,
-        *,
         spacing=None,
         weights=None,
         coordinates="rtz",
@@ -1144,14 +1156,20 @@ class CustomGridFlux(AbstractGridFlux):
         )
 
         nodes = jnp.atleast_2d(jnp.asarray(nodes))
-        assert len(nodes.shape) == 2
-        assert nodes.shape[1] == 3
+        errorif(not len(nodes.shape) == 2, ValueError, "nodes must be a 2D array")
+        errorif(not nodes.shape[1] in [1, 3], ValueError, "nodes must have 3 columns")
         self._nodes = self._create_nodes(nodes)
 
         if spacing is not None:
             spacing = jnp.atleast_2d(jnp.asarray(spacing))
-            assert len(spacing.shape) == 2
-            assert spacing.shape[1] == 3
+            errorif(
+                not len(spacing.shape) == 2, ValueError, "spacing must be a 2D array"
+            )
+            errorif(
+                not spacing.shape[1] in [1, 3],
+                ValueError,
+                "spacing must have 3 columns",
+            )
             self._spacing = spacing.reshape(self.nodes.shape).astype(float)
         else:
             self._spacing = None
@@ -1215,6 +1233,10 @@ class CustomGridFlux(AbstractGridFlux):
         )
         self._N = self.num_x2 // 2 if hasattr(self, "num_x2") else 0
 
+        warnif(
+            self.NFP > 1 and np.any(self.nodes[:, 2] > self.period[2]),
+            msg="Toroidal nodes are not within a single field period for NFP>1.",
+        )
         errorif(len(kwargs), ValueError, f"Got unexpected kwargs {kwargs.keys()}.")
 
     def _create_nodes(self, nodes):
@@ -1222,12 +1244,12 @@ class CustomGridFlux(AbstractGridFlux):
 
         Parameters
         ----------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             Node coordinates, in (rho,theta,zeta).
 
         Returns
         -------
-        nodes : ndarray of float, size(num_nodes,3)
+        nodes : ndarray of float, shape(num_nodes,3)
             Node coordinates, in (rho,theta,zeta).
 
         """
@@ -1289,10 +1311,11 @@ class CustomGridFlux(AbstractGridFlux):
 
         """
         NFP = check_posint(NFP, "NFP", False)
-        if coordinates[1] == "a":
-            period = (np.inf, np.inf, 2 * np.pi / NFP)
-        else:
-            period = (np.inf, 2 * np.pi, 2 * np.pi / NFP)
+        period = (
+            (np.inf, np.inf, np.inf)
+            if coordinates[1] == "a"
+            else (np.inf, 2 * np.pi, 2 * np.pi / NFP)
+        )
 
         x0, x1, x2 = jnp.atleast_1d(*nodes)
         if spacing is None:

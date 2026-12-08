@@ -84,7 +84,9 @@ def _V_of_r(params, transforms, profiles, data, **kwargs):
     # divergence theorem: integral(dV div [0, 0, Z]) = integral(dS dot [0, 0, Z])
     data["V(r)"] = jnp.abs(
         surface_integrals(
-            transforms["grid"], cross(data["e_theta"], data["e_zeta"])[:, 2] * data["Z"]
+            transforms["grid"],
+            cross(data["e_theta"], data["e_zeta"])[:, 2] * data["Z"],
+            surface_label="x0",
         )
     )
     return data
@@ -427,7 +429,9 @@ def _S_fourier_rz_surface(params, transforms, profiles, data, **kwargs):
     resolution_requirement="tz",
 )
 def _S_of_r(params, transforms, profiles, data, **kwargs):
-    data["S(r)"] = surface_integrals(transforms["grid"], data["|e_theta x e_zeta|"])
+    data["S(r)"] = surface_integrals(
+        transforms["grid"], data["|e_theta x e_zeta|"], surface_label="x0"
+    )
     return data
 
 

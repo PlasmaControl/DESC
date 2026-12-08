@@ -894,9 +894,26 @@ class TestGrid:
         assert np.allclose(
             grid.meshgrid_reshape(grid.nodes[:, 1], "_zt"), t[None, None, :]
         )
-        # reshaping tz_ should have zeta along 2nd axis
+        # reshaping tz_ should have zeta along second axis
         assert np.allclose(
             grid.meshgrid_reshape(grid.nodes, "tz_")[:, :, :, 2], z[None, :, None]
+        )
+
+    @pytest.mark.unit
+    def test_meshgrid_reshape_curve(self):
+        """Test that reshaping meshgrids works correctly for curve grids."""
+        grid = LinearGridCurve(3)
+
+        s = grid.nodes[grid.unique_s_idx, 2]
+        _ = np.zeros_like(s)
+
+        # user regular allclose for broadcasting to work correctly
+        # reshaping _s_ should have zeros along first axis and s along second axis
+        assert np.allclose(
+            grid.meshgrid_reshape(grid.nodes[:, 0], "_s_"), _[:, None, None]
+        )
+        assert np.allclose(
+            grid.meshgrid_reshape(grid.nodes, "_s_")[:, :, :, 2], s[None, :, None]
         )
 
     @pytest.mark.unit
@@ -918,6 +935,15 @@ class TestGrid:
 
         grid = LinearGridToroidalSurface(2, 3)
         orders = ["_tz", "t_z", "z_t", "_zt", "tz_", "zt_"]
+        rng = np.random.default_rng(123)
+        x = rng.random(grid.num_nodes)
+        for order in orders:
+            y = grid.meshgrid_reshape(x, order)
+            z = grid.meshgrid_flatten(y, order)
+            np.testing.assert_allclose(x, z)
+
+        grid = LinearGridCurve(3)
+        orders = ["s__", "_s_", "__s"]
         rng = np.random.default_rng(123)
         x = rng.random(grid.num_nodes)
         for order in orders:
@@ -1079,11 +1105,15 @@ def test_custom_jitable_grid_indexing():
 
 
 @pytest.mark.unit
-def test_periodicity_warning():
-    """Test that warning is thrown when nodes are outside of bounds."""
-    with pytest.warns(UserWarning, match="Nodes are outside the coordinate bounds"):
+def test_periodicity_error_or_warning():
+    """Test that error or warning is thrown when nodes are outside of period."""
+    with pytest.raises(ValueError):
+        _ = LinearGridCurve(s=np.linspace(0, 2 * np.pi, 8, endpoint=False), NFP=2)
+    with pytest.warns(UserWarning, match="Nodes are outside the coordinate period"):
         _ = LinearGridToroidalSurface(theta=np.linspace(np.pi, 3 * np.pi, 10))
-    with pytest.warns(UserWarning, match="Nodes are outside the coordinate bounds"):
+    with pytest.raises(ValueError):
+        _ = LinearGridToroidalSurface(zeta=np.linspace(0, 4 * np.pi, 10))
+    with pytest.warns(UserWarning, match="Nodes are outside the coordinate period"):
         _ = LinearGridFlux(theta=np.linspace(2 * np.pi, 4 * np.pi, 10))
-    with pytest.warns(UserWarning, match="Nodes are outside the coordinate bounds"):
-        _ = LinearGridFlux(zeta=np.linspace(0, 4 * np.pi, 10))
+    with pytest.raises(ValueError):
+        _ = LinearGridFlux(zeta=np.linspace(0, np.pi, 10), NFP=3)

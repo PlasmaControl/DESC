@@ -1811,13 +1811,7 @@ def test_qfm_optimization_with_analytic_field():
     surface = get("HELIOTRON", data="boundary")
     surface.change_resolution(M=2, N=1)
     field = ToroidalMagneticField(1, 1)
-    eval_grid = LinearGridFlux(
-        rho=np.array([1.0]),
-        M=10,
-        N=4,
-        NFP=surface.NFP,
-        sym=True,
-    )
+    eval_grid = LinearGridToroidalSurface(M=10, N=4, NFP=surface.NFP, sym=True)
 
     optimizer = Optimizer("lsq-exact")
 
@@ -2073,6 +2067,7 @@ def test_coilset_geometry_optimization():
 
     # grids
     plasma_grid = LinearGridFlux(M=8, zeta=64)
+    surface_grid = LinearGridToroidalSurface(M=8, zeta=64)
     coil_grid = LinearGridCurve(N=8)
 
     #### optimize coils with fixed equilibrium ####
@@ -2126,7 +2121,7 @@ def test_coilset_geometry_optimization():
                 coil=coils,
                 target=offset,
                 weight=2,
-                plasma_grid=plasma_grid,
+                plasma_grid=surface_grid,
                 coil_grid=coil_grid,
                 eq_fixed=True,
                 coils_fixed=False,

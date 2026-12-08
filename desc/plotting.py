@@ -23,10 +23,11 @@ from desc.compute import data_index, get_transforms
 from desc.compute.utils import _parse_parameterization
 from desc.equilibrium import Equilibrium
 from desc.equilibrium.coords import map_coordinates
-from desc.geometry import Curve, FourierRZToroidalSurface
+from desc.geometry import Curve, FourierRZToroidalSurface, ZernikeRZToroidalSection
 from desc.grid import (
     AbstractGridFlux,
     CustomGridFlux,
+    CustomGridToroidalSurface,
     LinearGridCurve,
     LinearGridFlux,
     LinearGridToroidalSurface,
@@ -329,7 +330,11 @@ def _get_grid(thing, **kwargs):
             if key not in cls_args:
                 del grid_args[key]
         grid = LinearGridToroidalSurface(**grid_args)
-    elif isinstance(thing, Equilibrium) or isinstance(thing, OmnigenousField):
+    elif (
+        isinstance(thing, Equilibrium)
+        or isinstance(thing, OmnigenousField)
+        or isinstance(thing, ZernikeRZToroidalSection)
+    ):
         sig = inspect.signature(LinearGridFlux.__init__)
         cls_args = list(sig.parameters.keys())
         for key in list(grid_args.keys()):
@@ -445,11 +450,28 @@ def _compute_Bn(
         ValueError,
         "If B*n is entered as the variable to plot, a magnetic field must be provided.",
     )
+    errorif(
+        not np.all(np.isclose(plot_grid.nodes[:, 0], 1)),
+        ValueError,
+        "If B*n is entered as the variable to plot, the grid nodes must be at rho=1.",
+    )
 
     theta_endpoint = zeta_endpoint = False
 
     if plot_grid.fft_x1 and plot_grid.fft_x2:
-        source_grid = eval_grid = plot_grid
+        eval_grid = plot_grid
+        # source_grid must be a Flux grid
+        if isinstance(plot_grid, LinearGridFlux):
+            source_grid = plot_grid
+        else:
+            source_grid = LinearGridFlux(
+                rho=1.0,
+                theta=plot_grid.nodes[plot_grid.unique_theta_idx, 1],
+                zeta=plot_grid.nodes[plot_grid.unique_zeta_idx, 2],
+                NFP=plot_grid.NFP,
+                sym=plot_grid.sym,
+                endpoint=plot_grid.endpoint,
+            )
     # often plot_grid is still linearly spaced but includes endpoints. In that case
     # make a temp grid that just leaves out the endpoint so we can FFT
     elif (
@@ -461,10 +483,10 @@ def _compute_Bn(
         and islinspaced(plot_grid.nodes[plot_grid.unique_theta_idx, 1])
         and islinspaced(plot_grid.nodes[plot_grid.unique_zeta_idx, 2])
     ):
-        if plot_grid._poloidal_endpoint:
+        if plot_grid._x1_endpoint:
             theta_endpoint = True
             theta = plot_grid.nodes[plot_grid.unique_theta_idx[0:-1], 1]
-        if plot_grid._toroidal_endpoint:
+        if plot_grid._x2_endpoint:
             zeta_endpoint = True
             zeta = plot_grid.nodes[plot_grid.unique_zeta_idx[0:-1], 2]
         vc_grid = LinearGridFlux(
@@ -481,16 +503,20 @@ def _compute_Bn(
         source_grid = LinearGridFlux(
             M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP, sym=False, endpoint=False
         )
-    # compute_Bnormal requires a LinearGridToroidalSurface
-    surf_eval_grid = LinearGridToroidalSurface(
-        theta=eval_grid.nodes[eval_grid.unique_x1_idx, 1],
-        zeta=eval_grid.nodes[eval_grid.unique_x2_idx, 2],
-        NFP=eval_grid.NFP,
-        sym=eval_grid.sym,
-        endpoint=eval_grid.endpoint,
-    )
-    np.testing.assert_allclose(surf_eval_grid.nodes[:, 1:], eval_grid.nodes[:, 1:])
-    np.testing.assert_allclose(surf_eval_grid.weights, eval_grid.weights)
+    # compute_Bnormal requires a ToroidalSurface grid
+    if isinstance(eval_grid, LinearGridFlux):
+        surf_eval_grid = LinearGridToroidalSurface(
+            theta=eval_grid.nodes[eval_grid.unique_x1_idx, 1],
+            zeta=eval_grid.nodes[eval_grid.unique_x2_idx, 2],
+            NFP=eval_grid.NFP,
+            sym=eval_grid.sym,
+            endpoint=eval_grid.endpoint,
+        )
+    else:
+        weights = eval_grid.weights if hasattr(eval_grid, "weights") else None
+        surf_eval_grid = CustomGridToroidalSurface(
+            nodes=eval_grid.nodes[:, 1:], weights=weights, NFP=eval_grid.NFP
+        )
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -1194,6 +1220,11 @@ def plot_3d(  # noqa : C901
     if grid is None:
         grid_kwargs = {"M": 50, "N": int(50 * eq.NFP), "NFP": 1, "endpoint": True}
         grid = _get_grid(eq, **grid_kwargs)
+    assert (
+        isinstance(grid, LinearGridCurve)
+        or isinstance(grid, LinearGridFlux)
+        or isinstance(grid, LinearGridToroidalSurface)
+    ), "grid must be a LinearGrid for 3d plotting"
     assert only1(
         grid.num_x0 == 1, grid.num_x1 == 1, grid.num_x2 == 1
     ), "grid must be 2D"

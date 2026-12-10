@@ -16,6 +16,7 @@ from diffrax import (
     diffeqsolve,
 )
 from interpax import approx_df, interp1d, interp2d, interp3d
+from jax.tree_util import Partial
 from netCDF4 import Dataset, chartostring, stringtochar
 from scipy.constants import mu_0
 
@@ -1240,7 +1241,7 @@ class SumMagneticField(_MagneticField, MutableSequence, OptimizableCollection):
         )
 
     # dunder methods required by MutableSequence
-    def __getitem__(self, i):
+    def __getitem__(self, i) -> _MagneticField:
         return self._fields[i]
 
     def __setitem__(self, i, new_item):
@@ -1858,6 +1859,14 @@ class SplineMagneticField(_MagneticField, Optimizable):
         assert len(new) == len(self.currents)
         self._currents = new
 
+    def _approx_dphi_periodic(self, f):
+        period = 2 * np.pi / self.NFP
+        k = min(2, len(self._phi))
+        phi = jnp.asarray(self._phi)
+        phi_pad = jnp.concatenate([phi[-k:] - period, phi, phi[:k] + period])
+        f_pad = jnp.concatenate([f[:, -k:], f, f[:, :k]], axis=1)
+        return approx_df(phi_pad, f_pad, self._method, 1)[:, k:-k]
+
     def _approx_derivs(self, Bi):
         tempdict = {}
         tempdict["fx"] = approx_df(self._R, Bi, self._method, 0)
@@ -1871,8 +1880,8 @@ class SplineMagneticField(_MagneticField, Optimizable):
             tempdict["fyz"] = jnp.zeros_like(tempdict["fx"])
             tempdict["fxyz"] = jnp.zeros_like(tempdict["fx"])
         else:
-            tempdict["fy"] = approx_df(self._phi, Bi, self._method, 1)
-            tempdict["fxy"] = approx_df(self._phi, tempdict["fx"], self._method, 1)
+            tempdict["fy"] = self._approx_dphi_periodic(Bi)
+            tempdict["fxy"] = self._approx_dphi_periodic(tempdict["fx"])
             tempdict["fyz"] = approx_df(self._Z, tempdict["fy"], self._method, 2)
             tempdict["fxyz"] = approx_df(self._Z, tempdict["fxy"], self._method, 2)
         if self._axisym:
@@ -2613,6 +2622,15 @@ class VectorPotentialField(_MagneticField):
         )
 
 
+def _default_terminating_event(bounds_R, bounds_Z, t, y, args, **kwargs):
+    # Defined at module level and bound to the bounds as float arrays with Partial,
+    # rather than as a closure in field_line_integrate, so that diffeqsolve gets the
+    # same static argument on every call and reuses the compiled integrator.
+    R_out = jnp.logical_or(y[0] < bounds_R[0], y[0] > bounds_R[1])
+    Z_out = jnp.logical_or(y[2] < bounds_Z[0], y[2] > bounds_Z[1])
+    return jnp.logical_or(R_out, Z_out)
+
+
 def field_line_integrate(
     r0,
     z0,
@@ -2705,13 +2723,9 @@ def field_line_integrate(
     max_steps = setdefault(max_steps, int(abs((phis[-1] - phis[0]) * 1000)))
 
     # diffrax parameters
-    def default_terminating_event(t, y, args, **kwargs):
-        R_out = jnp.logical_or(y[0] < bounds_R[0], y[0] > bounds_R[1])
-        Z_out = jnp.logical_or(y[2] < bounds_Z[0], y[2] > bounds_Z[1])
-        return jnp.logical_or(R_out, Z_out)
-
     saveat = options.pop("saveat", SaveAt(ts=phis))
-    event = options.pop("event", Event(default_terminating_event))
+    bounds = jnp.asarray(bounds_R, dtype=float), jnp.asarray(bounds_Z, dtype=float)
+    event = options.pop("event", Event(Partial(_default_terminating_event, *bounds)))
     adjoint = options.pop("adjoint", RecursiveCheckpointAdjoint())
     stepsize_controller = options.pop(
         "stepsize_controller", PIDController(rtol=rtol, atol=atol, dtmin=min_step_size)

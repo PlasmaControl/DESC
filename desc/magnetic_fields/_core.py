@@ -2693,7 +2693,7 @@ def field_line_integrate(
         the field the standard way. Only used if underlying field implements
         the precomputation via `_as_precomputed_source` method. Default is True.
     chunk_size : int or None
-        Chunk of field lines to trace at once. If None, traces all at once.
+        Maximum number of field lines in a chunk. If None, traces all at once.
         Defaults to None.
     bs_chunk_size: int or None
         Chunk size to use when evaluating Biot-Savart for the magnetic field. If None,

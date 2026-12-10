@@ -72,7 +72,7 @@ and low memory usage but slower with the ``jac_chunk_size`` keyword argument. By
 is when creating the overall ``ObjectiveFunction`` to be used in the optimization. The Jacobian is a
 matrix of shape [``obj.dim_f`` x ``x_opt.size``] (to see the size of ``x_opt``, one can check the printed ``Number of parameters:`` line, before optimization), and the calculation of the Jacobian is vectorized over
 the columns (the ``x_opt.size`` dimension), where ``obj`` is the ``ObjectiveFunction`` object. Passing in the ``jac_chunk_size`` attribute allows one to split up
-the vectorized computation into chunks of ``jac_chunk_size`` columns at a time, allowing one to compute the Jacobian in a slightly slower, but more memory-efficient manner. The syntax for creating an ``ObjectiveFunction`` with ``batched`` mode is:
+the vectorized computation into chunks of at most ``jac_chunk_size`` columns at a time, allowing one to compute the Jacobian in a slightly slower, but more memory-efficient manner. To make all chunks the same size, DESC may use a chunk size smaller than the given ``jac_chunk_size``. The syntax for creating an ``ObjectiveFunction`` with ``batched`` mode is:
 
 .. code-block:: python
 

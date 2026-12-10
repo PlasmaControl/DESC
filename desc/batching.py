@@ -135,12 +135,18 @@ def _evaluate_in_chunks(
         return chunk_reduction(vmapped_fun(*args, **kwargs))
 
     if reduction is None:
-        # use same sized chunks, so that f is compiled once instead of also for a
-        # remainder. Keep the number of chunks, but balance their sizes.
-        size = -(-n_elements // -(-n_elements // chunk_size))
+        # number of chunks, this is equivalent to ceil(n_elements / chunk_size)
+        n_chunks = -(-n_elements // chunk_size)
+        # size of each chunk, size*n_chunks can be larger than n_elements,
+        # but keeping the chunks equal halves the compile time
+        size = -(-n_elements // n_chunks)
+        # if balancing recomputes more than 5% of the elements, use the remainder
+        # i.e. chunking flux surfaces
+        balanced = (n_chunks * size - n_elements) * 20 <= n_elements
+        size = size if balanced else chunk_size
         f_partial, dyn_args = _argnums_partial(vmapped_fun, argnums, args, kwargs)
 
-        def f_chunk(i):
+        def f_chunk(i, size=size):
             # evaluate f on rows i to i + size of the mapped arguments
             x = tree_map(lambda a: jax.lax.dynamic_slice_in_dim(a, i, size), dyn_args)
             return chunk_reduction(f_partial(*x))
@@ -155,12 +161,20 @@ def _evaluate_in_chunks(
                 None,
             )
 
-        # initialize the output buffer with zeros
-        y = jax.eval_shape(f_chunk, 0)
-        out = tree_map(lambda y: jnp.zeros((n_elements, *y.shape[1:]), y.dtype), y)
-        # the last chunk is shifted back to end at the last element, which recomputes
-        # less than one element per chunk
-        starts = jnp.minimum(jnp.arange(0, n_elements, size), n_elements - size)
+        if balanced:
+            # initialize the output buffer with zeros
+            y = jax.eval_shape(f_chunk, 0)
+            out = tree_map(lambda y: jnp.zeros((n_elements, *y.shape[1:]), y.dtype), y)
+            # the last chunk is shifted back to end at the last element, which
+            # recomputes less than one element per chunk
+            starts = jnp.minimum(jnp.arange(0, n_elements, size), n_elements - size)
+        else:
+            # evaluate the remainder and put it at the end of the output buffer
+            n_scan = n_elements - n_elements % size
+            y = f_chunk(n_scan, n_elements - n_scan)
+            out = tree_map(lambda y: jnp.zeros((n_elements, *y.shape[1:]), y.dtype), y)
+            out = tree_map(lambda o, y: o.at[n_scan:].set(y), out, y)
+            starts = jnp.arange(0, n_scan, size)
         # update the output buffer with the scan of chunks
         return scan(body, out, starts)[0]
 
@@ -234,8 +248,12 @@ def vmap_chunked(
     in_axes : int or None
         The axes that should be scanned along. Only supports ``0`` or ``None``.
     chunk_size : int or None
-        Maximum number of elements in a chunk. Each chunk will have the same number
-        of elements, unless ``reduction`` is given. If ``None``, no chunking is done.
+        Maximum number of elements in a chunk. If ``None``, no chunking is done.
+        Unless ``reduction`` is given, the chunks are made the same size, which
+        compiles ``f`` once instead of also for a remainder chunk. This keeps the
+        number of chunks, so the size used can be smaller than ``chunk_size``, and
+        the last chunk is shifted back to overlap the previous one. If that would
+        recompute more than 5% of the elements, a remainder chunk is used instead.
     reduction : callable or None
         Binary reduction operation.
         Should take two arguments and return one output, e.g. ``jnp.add``.
@@ -295,9 +313,8 @@ def batched_vectorize(pyfunc, *, excluded=frozenset(), signature=None, chunk_siz
     provided, ``pyfunc`` will be called with (and expected to return) arrays
     with shapes given by the size of corresponding core dimensions. By
     default, pyfunc is assumed to take scalars arrays as input and output.
-    chunk_size: maximum number of elements in a chunk to pass to vmap. Each chunk
-    will have the same number of elements. If None, no chunking is done (like the
-    default behavior of ``vectorize``)
+    chunk_size: maximum number of elements in a chunk to pass to vmap. If None, no
+    chunking is done (like the default behavior of ``vectorize``)
 
     Returns
     -------
@@ -426,8 +443,8 @@ def jacfwd_chunked(
     holomorphic: Optional, bool.
         Indicates whether ``fun`` is promised to be holomorphic. Default False.
     chunk_size: int
-        Maximum number of elements in a chunk to pass to vmap. Each chunk will have
-        the same number of elements. If None, no chunking is done.
+        Maximum number of elements in a chunk to pass to vmap. If None, no chunking
+        is done.
 
     Returns
     -------
@@ -513,8 +530,8 @@ def jacrev_chunked(
         gradient of an integer input will have a trivial vector-space dtype (float0).
         Default False.
     chunk_size: int
-        Maximum number of elements in a chunk to pass to vmap. Each chunk will have
-        the same number of elements. If None, no chunking is done.
+        Maximum number of elements in a chunk to pass to vmap. If None, no chunking
+        is done.
 
     Returns
     -------

@@ -899,12 +899,11 @@ class CoilSetMinDistance(_Objective):
         softmin approximates the hardmin. softmin -> hardmin as
         ``softmin_alpha`` -> infinity.
     dist_chunk_size : int > 0, optional
-        When computing distances, maximum number of coils to consider at once. Each
-        chunk will have the same number of coils. Default is all
-        coils, which is generally the fastest but requires the most memory. If there are
-        a large number of coils, or if the resolution is very high, setting this to a
-        small value will reduce peak memory usage at the cost of slightly increased
-        runtime.
+        When computing distances, maximum number of coils to consider at once.
+        Default is all coils, which is generally the fastest but requires the most
+        memory. If there are a large number of coils, or if the resolution is very
+        high, setting this to a small value will reduce peak memory usage at the cost
+        of slightly increased runtime.
     num_neighbors : int, optional
         Limit the pairwise distance computation to the num_neighbors nearest neighbors
         per coil, determined by centroid distance. This is helpful for reducing memory
@@ -1111,12 +1110,11 @@ class PlasmaCoilSetDistanceBound(_Objective):
         softmin (softmax) approximates the hardmin (hardmax). softmin -> hardmin as
         ``softmin_alpha`` -> infinity.
     dist_chunk_size : int > 0, optional
-        When computing distances, maximum number of coils to consider at once. Each
-        chunk will have the same number of coils. Default is all
-        coils, which is generally the fastest but requires the most memory. If there are
-        a large number of coils, or if the resolution is very high, setting this to a
-        small value will reduce peak memory usage at the cost of slightly increased
-        runtime.
+        When computing distances, maximum number of coils to consider at once.
+        Default is all coils, which is generally the fastest but requires the most
+        memory. If there are a large number of coils, or if the resolution is very
+        high, setting this to a small value will reduce peak memory usage at the cost
+        of slightly increased runtime.
 
     """
 
@@ -1404,12 +1402,11 @@ class PlasmaCoilSetMinDistance(PlasmaCoilSetDistanceBound):
         softmin approximates the hardmin. softmin -> hardmin as
         ``softmin_alpha`` -> infinity.
     dist_chunk_size : int > 0, optional
-        When computing distances, maximum number of coils to consider at once. Each
-        chunk will have the same number of coils. Default is all
-        coils, which is generally the fastest but requires the most memory. If there are
-        a large number of coils, or if the resolution is very high, setting this to a
-        small value will reduce peak memory usage at the cost of slightly increased
-        runtime.
+        When computing distances, maximum number of coils to consider at once.
+        Default is all coils, which is generally the fastest but requires the most
+        memory. If there are a large number of coils, or if the resolution is very
+        high, setting this to a small value will reduce peak memory usage at the cost
+        of slightly increased runtime.
 
     """
 

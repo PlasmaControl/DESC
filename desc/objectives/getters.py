@@ -65,8 +65,7 @@ def get_equilibrium_objective(eq, mode="force", normalize=True, jac_chunk_size="
         Whether to normalize units of objective.
     jac_chunk_size : int or ``auto``, optional
         If `"batched"` deriv_mode is used, maximum number of columns of the Jacobian
-        to calculate at a time, instead of all at once. Each chunk will have the same
-        number of columns.
+        to calculate at a time, instead of all at once.
         The memory usage of the Jacobian calculation is roughly
         ``memory usage = m0 + m1*jac_chunk_size``: the smaller the chunk size,
         the less memory the Jacobian calculation will require (with some baseline

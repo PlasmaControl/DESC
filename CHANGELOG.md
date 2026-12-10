@@ -19,10 +19,12 @@ Bug Fixes
 - A projection scale given in ``options["linear_constraint_options"]`` is now also used for the projection of the nonlinear constraints, so that the objective and constraints are expressed in the same reduced variables.
 - Fixes ``desc.set_device("gpu")`` raising ``ValueError`` when ``CUDA_VISIBLE_DEVICES`` lists GPU UUIDs or prefixes of them.
 - Fixes ``perturb`` with NumPy array weights and with 2D weight matrices.
+- Fixes loss of accuracy in ``SplineMagneticField`` near the toroidal angle wrap by computing toroidal derivatives periodically.
 - Fixes how profiles are updated in ``desc.compat`` functions to work with all profile types.
 - Casts ``MTanhProfile`` params input to an array.
 - Fixes ``GenericObjective`` returning one value per node of the grid for quantities that depend on only ``theta`` or only ``zeta`` (such as ``A(z)`` and ``perimeter(z)``). As is already done for quantities that depend on only ``rho``, it now returns one value per unique ``theta`` or ``zeta``, so the length of its output, and of any ``target``, ``bounds`` or ``weight`` array given for such a quantity, is now ``grid.num_theta`` or ``grid.num_zeta`` instead of ``grid.num_nodes``.
 - Fixes ``FourierRZCurve.from_values`` rejecting curves whose points do not start at the first sample at or after ``phi = 0``, such as a closed curve given with ``phi`` from ``-pi`` to ``pi``.
+- Fixes the CPU fallback of ``desc.set_device("gpu")`` when no NVIDIA driver is found or JAX has no GPU backend.
 
 
 v0.17.4

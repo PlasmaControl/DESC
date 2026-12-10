@@ -44,10 +44,9 @@ else:
 
             jax_config.update("jax_enable_x64", True)
             if desc_config.get("kind") == "gpu" and jax.default_backend() != "gpu":
-                # tested in a subprocess, where coverage does not see these lines
-                set_device("cpu")  # pragma: no cover
-                # show this warning, unlike the ones above
-                warnings.simplefilter("default")  # pragma: no cover
+                set_device("cpu")
+                # warnings are ignored above, but show this one
+                warnings.simplefilter("default")
                 warnings.warn(
                     "JAX failed to detect GPU, are you sure you "
                     + "installed JAX with GPU support?"

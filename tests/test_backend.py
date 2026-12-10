@@ -1,8 +1,13 @@
 """Tests for backend functions."""
 
+import subprocess
+import sys
+
 import numpy as np
+import pynvml
 import pytest
 
+import desc
 from desc.backend import (
     _lstsq,
     jax,
@@ -52,16 +57,13 @@ def test_vmap():
 @pytest.mark.unit
 def test_set_device_gpu_without_nvidia_driver(monkeypatch):
     """Test set_device("gpu") falls back to CPU without the NVIDIA driver."""
-    import pynvml
-
-    import desc
 
     def nvml_init():
         raise pynvml.NVMLError_LibraryNotFound()
 
     monkeypatch.setattr(pynvml, "nvmlInit", nvml_init)
     monkeypatch.setattr(desc, "config", {"kind": None})
-    for key in ["JAX_PLATFORMS", "CUDA_DEVICE_ORDER"]:  # restored after the test
+    for key in ["JAX_PLATFORMS", "CUDA_DEVICE_ORDER"]:
         monkeypatch.delenv(key, raising=False)
     with pytest.warns(UserWarning, match="No usable NVIDIA driver"):
         desc.set_device("gpu")
@@ -71,10 +73,6 @@ def test_set_device_gpu_without_nvidia_driver(monkeypatch):
 @pytest.mark.unit
 def test_set_device_gpu_without_jax_gpu(monkeypatch):
     """Test DESC falls back to CPU with a warning if JAX finds no GPU."""
-    import subprocess
-    import sys
-
-    # as after set_device("gpu") on a machine where JAX can't use the GPU
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
     monkeypatch.delenv("JAX_PLATFORMS", raising=False)
     code = "import desc; desc.config['kind'] = 'gpu'; import desc.backend; "

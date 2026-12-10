@@ -27,7 +27,7 @@ from desc.objectives import (
 from desc.objectives.utils import factorize_linear_constraints
 from desc.profiles import PowerSeriesProfile, SplineProfile
 from desc.transform import Transform
-from desc.utils import Timer, warnif
+from desc.utils import Timer, errorif, warnif
 from desc.vmec_utils import (
     fourier_to_zernike,
     ptolemy_identity_fwd,
@@ -276,6 +276,13 @@ class VMECIO:
         """
         timer = Timer()
         timer.start("Total time")
+
+        errorif(
+            np.any(eq.W_lmn),
+            NotImplementedError,
+            "VMEC output requires cylindrical toroidal angle (omega = 0) "
+            "but this equilibrium uses a generalized toroidal angle.",
+        )
 
         """ VMEC netCDF file is generated in VMEC2000/Sources/Input_Output/wrout.f
             see lines 300+ for full list of included variables
@@ -1477,6 +1484,12 @@ class VMECIO:
         None
 
         """
+        errorif(
+            np.any(eq.W_lmn),
+            NotImplementedError,
+            "VMEC input requires cylindrical toroidal angle (omega = 0) "
+            "but this equilibrium uses a generalized toroidal angle.",
+        )
         # open the file, unless its already open
         if not isinstance(fname, io.IOBase):
             f = open(fname, "w+")
@@ -1869,11 +1882,23 @@ class VMECIO:
         # Note: theta* (also known as vartheta) is the poloidal straight field line
         # angle in PEST-like flux coordinates
 
-        # find theta angles corresponding to desired theta* angles
-        v_grid = Grid(
-            equil.map_coordinates(t_grid.nodes, inbasis=("rho", "theta_PEST", "zeta"))
-        )
-        r_coords_desc = equil.compute(["R", "Z"], grid=r_grid)
+        # The VMEC toroidal angle is the cylindrical angle phi, so the toroidal
+        # values of both grids are phi. With a generalized toroidal angle the DESC
+        # points are found on those constant phi planes, not at zeta = phi.
+        if equil.W_basis.num_modes:
+            from desc.plotting import _pest_phi_to_zeta, _phi_to_zeta_bisect
+
+            r_grid_desc = Grid(_phi_to_zeta_bisect(equil, r_grid.nodes), sort=False)
+            v_grid = Grid(_pest_phi_to_zeta(equil, t_grid.nodes), sort=False)
+        else:
+            r_grid_desc = r_grid
+            # find theta angles corresponding to desired theta* angles
+            v_grid = Grid(
+                equil.map_coordinates(
+                    t_grid.nodes, inbasis=("rho", "theta_PEST", "zeta")
+                )
+            )
+        r_coords_desc = equil.compute(["R", "Z"], grid=r_grid_desc)
         v_coords_desc = equil.compute(["R", "Z"], grid=v_grid)
 
         # rho contours

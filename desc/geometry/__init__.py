@@ -13,3 +13,14 @@ from .surface import (
     FourierRZToroidalSurface,
     ZernikeRZToroidalSection,
 )
+
+__all__ = [
+    "FourierPlanarCurve",
+    "FourierRZCurve",
+    "FourierRZToroidalRidgeSurface",
+    "FourierRZToroidalSurface",
+    "FourierXYCurve",
+    "FourierXYZCurve",
+    "SplineXYZCurve",
+    "ZernikeRZToroidalSection",
+]

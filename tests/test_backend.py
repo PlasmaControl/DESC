@@ -1,8 +1,13 @@
 """Tests for backend functions."""
 
+import subprocess
+import sys
+
 import numpy as np
+import pynvml
 import pytest
 
+import desc
 from desc.backend import (
     _lstsq,
     jax,
@@ -47,6 +52,34 @@ def test_vmap():
     outputs = np.array([[0, 1, 8], [125, 64, 27], [0, -1, -8]])
     np.testing.assert_allclose(vmap(f)(inputs), outputs)
     np.testing.assert_allclose(vmap(f, out_axes=1)(inputs), outputs.T)
+
+
+@pytest.mark.unit
+def test_set_device_gpu_without_nvidia_driver(monkeypatch):
+    """Test set_device("gpu") falls back to CPU without the NVIDIA driver."""
+
+    def nvml_init():
+        raise pynvml.NVMLError_LibraryNotFound()
+
+    monkeypatch.setattr(pynvml, "nvmlInit", nvml_init)
+    monkeypatch.setattr(desc, "config", {"kind": None})
+    for key in ["JAX_PLATFORMS", "CUDA_DEVICE_ORDER"]:
+        monkeypatch.delenv(key, raising=False)
+    with pytest.warns(UserWarning, match="No usable NVIDIA driver"):
+        desc.set_device("gpu")
+    assert desc.config["kind"] == "cpu"
+
+
+@pytest.mark.unit
+def test_set_device_gpu_without_jax_gpu(monkeypatch):
+    """Test DESC falls back to CPU with a warning if JAX finds no GPU."""
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    monkeypatch.delenv("JAX_PLATFORMS", raising=False)
+    code = "import desc; desc.config['kind'] = 'gpu'; import desc.backend; "
+    code += "print(desc.config['kind'])"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.stdout == "cpu\n", out.stderr
+    assert "JAX failed to detect GPU" in out.stderr
 
 
 @pytest.mark.unit
@@ -152,6 +185,35 @@ def test_lstsq():
     np.testing.assert_allclose(
         _lstsq(A, b), np.linalg.lstsq(A, b, rcond=None)[0], rtol=1e-6
     )
+
+
+@pytest.mark.unit
+def test_set_device_gpu_uuid(monkeypatch):
+    """Test set_device("gpu") with a GPU UUID or prefix in CUDA_VISIBLE_DEVICES."""
+    import pynvml
+
+    import desc
+
+    uuids = ["GPU-0d1c6a5e-26f4-4b4c-9a51-3a2e1b7c8d90", "GPU-8f3e2d1c-0b9a-4f8e-8d7c"]
+    mem = type("Memory", (), {"total": 1, "used": 0})
+    monkeypatch.setattr(pynvml, "nvmlInit", lambda: None)
+    monkeypatch.setattr(pynvml, "nvmlShutdown", lambda: None)
+    monkeypatch.setattr(pynvml, "nvmlDeviceGetCount", lambda: 2)
+    monkeypatch.setattr(pynvml, "nvmlDeviceGetHandleByIndex", lambda i: i)
+    monkeypatch.setattr(pynvml, "nvmlDeviceGetUUID", lambda h: uuids[h])
+    monkeypatch.setattr(pynvml, "nvmlDeviceGetMemoryInfo", lambda h, version: mem)
+    monkeypatch.setattr(pynvml, "nvmlDeviceGetName", lambda h: f"GPU {h}")
+    monkeypatch.setattr(desc, "config", {"kind": None})
+    for key in ["JAX_PLATFORMS", "CUDA_DEVICE_ORDER"]:  # restored after the test
+        monkeypatch.delenv(key, raising=False)
+    # a UUID, a prefix as HTCondor sets, and an index
+    for visible in [uuids[1], "GPU-8f3e", "1"]:
+        monkeypatch.setenv("CUDA_VISIBLE_DEVICES", visible)
+        desc.set_device("gpu")
+        assert desc.config["device"] == f"GPU 1 (id={visible})"
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "GPU-")
+    with pytest.raises(ValueError, match="matches 2 GPUs"):
+        desc.set_device("gpu")
 
 
 @pytest.mark.unit

@@ -385,9 +385,7 @@ def test_distance_reader():
     half the local radius of curvature of it (closer to the centre of curvature the
     distance is not smooth, and the interpolation misses by up to ~1e-4 m).
     """
-    fields = SeparatrixDistanceFields(
-        ridge_surface(), n_planes=2, n_alpha=400
-    )
+    fields = SeparatrixDistanceFields(ridge_surface(), n_planes=2, n_alpha=400)
     rng = np.random.default_rng(4)
     band = fields.arrays["band"]
     for f, curve in enumerate(fields.curves):
@@ -683,7 +681,8 @@ def test_ridge_subtraction_general(NFP, m_b, n_b):
     """Test the ridge subtraction and the symmetric grid for other (NFP, m_b, n_b).
 
     On ρ = 1, λ_1 - E is constant along every X-line (the constant may differ between
-    ridges of different orbits), and |F| on the symmetric half grid mirrors the full grid.
+    ridges of different orbits), and |F| on the symmetric half grid mirrors the full
+    grid.
     """
     eq = general_ridge_equilibrium(NFP, m_b, n_b)
     ridge = RidgeSubtraction(eq)

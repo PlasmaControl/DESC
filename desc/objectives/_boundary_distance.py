@@ -1,5 +1,6 @@
 """The distance of a sharp boundary to a separatrix, read from per-edge distance fields.
-We include this penalty for force error minimization as the `RidgeEquilibrium` 
+
+We include this penalty for force error minimization as the `RidgeEquilibrium`
 needs to allow the parameterization of its boundary to slide.
 
 The separatrix of an equilibrium with m_b corners on its boundary is given as points
@@ -335,7 +336,7 @@ class SeparatrixDistanceFields(IOAble):
 
     One field per (plane, edge): an ``EdgeCurve`` through the edge's data
     (``separatrix_edge``), whose signed distance is sampled on the band |d| ≤ ``band``
-    with spacing ``h`` and stored in square tiles of ``tile`` x ``tile`` cells Every 
+    with spacing ``h`` and stored in square tiles of ``tile`` x ``tile`` cells. Every
     length parameter is a fraction of a = sqrt(<A_sep>_ζ / π), the
     effective minor radius of the separatrix, with A_sep the area inside it on a plane
     (``separatrix_effective_radius``).

@@ -15,6 +15,7 @@ An ``EquilibriaFamily`` is a ``list`` like object for storing multiple equilibri
 
     desc.equilibrium.Equilibrium
     desc.equilibrium.EquilibriaFamily
+    desc.equilibrium.RidgeEquilibrium
 
 The ``Equilibrium`` class may be instantiated in a couple of ways in addition to providing inputs to its constructor.
 - from an existing DESC or VMEC input file with its ``from_input_file`` method
@@ -33,6 +34,7 @@ the magnetic axis, cross section, and various space curves.
    :template: class.rst
 
     desc.geometry.FourierRZToroidalSurface
+    desc.geometry.FourierRZToroidalRidgeSurface
     desc.geometry.FourierRZCurve
     desc.geometry.FourierXYZCurve
     desc.geometry.FourierPlanarCurve

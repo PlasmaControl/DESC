@@ -973,7 +973,7 @@ class FourierRZToroidalRidgeSurface(Surface):
         self._N_b = setdefault(check_nonnegint(N_b, "N_b"), max_mode(True, 1))
         self._NFP = check_posint(NFP, "NFP", False)
         self._sym = bool(sym)
-        self._rho = rho
+        self._rho = float(rho)
 
         self._R_basis, self._Z_basis = self._make_bases(m_b, n_b, gamma)
         self._R_lmn = _copy_ridge_coeffs(R_lmn, modes_R, self.R_basis)
@@ -1095,7 +1095,7 @@ class FourierRZToroidalRidgeSurface(Surface):
 
     @rho.setter
     def rho(self, rho):
-        self._rho = rho
+        self._rho = float(rho)
 
     @execute_on_cpu
     def change_resolution(self, M=None, N=None, M_b=None, N_b=None, sym=None):

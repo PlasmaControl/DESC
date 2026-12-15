@@ -17,6 +17,7 @@ from desc.compute._ridge import (
     _derivs_of,
     clustered_ring_matrices,
     default_ring_rule,
+    s_of_a,
 )
 from desc.compute.utils import _compute as compute_fun
 from desc.equilibrium import Equilibrium, RidgeEquilibrium
@@ -609,3 +610,116 @@ def test_soft_boundary_constraints(eq):
             np.testing.assert_array_equal(c_new.target, c_old.target)
             np.testing.assert_array_equal(c_new.weight, c_old.weight)
             np.testing.assert_array_equal(c_new.normalization, c_old.normalization)
+
+
+def general_ridge_equilibrium(NFP, m_b, n_b, seed=0):
+    """Small RidgeEquilibrium with any (NFP, m_b, n_b), iota_b = NFP n_b / m_b.
+
+    The smooth block is a circle and the sharp blocks are 0.3 Re Q_γ and 0.3 Im Q_γ, all
+    with a small random part, projected onto ∂_θ A = 0 on the ridges and then onto the
+    corner flatness and the self-consistency.
+    """
+    iota_b = NFP * n_b / m_b
+    surf = FourierRZToroidalRidgeSurface(
+        NFP=NFP,
+        m_b=m_b,
+        n_b=n_b,
+        gamma=GAMMA,
+        sym=True,
+        M=m_b + 1,
+        N=max(abs(n_b), 1),
+        M_b=2,
+        N_b=1,
+        check_orientation=False,
+    )
+    rng = np.random.default_rng(seed)
+    coeffs = []
+    for X in ("R", "Z"):
+        basis = getattr(surf, X + "_basis")
+        c = 0.005 * rng.standard_normal(basis.num_modes)
+        if X == "R":
+            c[basis.get_idx(0, 0, 0, block=0)] += 10.0
+            c[basis.get_idx(0, 1, 0, block=0)] += 1.0
+            c[basis.get_idx(0, 0, 0, block=1)] += 0.3
+        else:
+            c[basis.get_idx(0, -1, 0, block=0)] += -1.0
+            c[basis.get_idx(0, 0, 0, block=2)] += 0.3
+        P = null_space(surf.corner_constraint_matrix(basis))
+        coeffs.append(P @ (P.T @ c))
+    surf.R_lmn, surf.Z_lmn = coeffs
+    eq = RidgeEquilibrium(surf, iota=PowerSeriesProfile([iota_b - 0.2, 0, 0.2]))
+    return project(eq, ())
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("m_b", [2, 4, 5, 10])
+def test_s_of_a_mid_panel(m_b):
+    """Test that the clustering map is continuous and increasing at the mid-panels.
+
+    At α = (2k+1)π/m_b, u - base = ±π/2 exactly, where arctan(tan(·)/ε) picks its branch
+    by round-off; the map must take the same value as just beside it.
+    """
+    eps = 0.12
+    a_mid = (2 * np.arange(m_b) + 1) * np.pi / m_b
+    for da in (-1e-9, 1e-9):
+        np.testing.assert_allclose(
+            s_of_a(a_mid, eps, m_b), s_of_a(a_mid + da, eps, m_b), atol=1e-7
+        )
+    a = np.linspace(0, 2 * np.pi, 20001)
+    assert np.all(np.diff(s_of_a(a, eps, m_b)) > 0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "NFP, m_b, n_b",
+    [
+        (5, 4, -1),  # ι_b = -5/4, one orbit
+        (5, 10, -1),  # ι_b = -1/2, one orbit, even m_b (mid-panel nodes on the grid)
+        (5, 10, -2),  # ι_b = -1, two orbits of five ridges
+        (1, 2, 0),  # ι_b = 0, every ridge its own orbit (double-null-like)
+    ],
+)
+def test_ridge_subtraction_general(NFP, m_b, n_b):
+    """Test the ridge subtraction and the symmetric grid for other (NFP, m_b, n_b).
+
+    On ρ = 1, λ_1 - E is constant along every X-line (the constant may differ between
+    ridges of different orbits), and |F| on the symmetric half grid mirrors the full grid.
+    """
+    eq = general_ridge_equilibrium(NFP, m_b, n_b)
+    ridge = RidgeSubtraction(eq)
+    tied = np.asarray(ridge.ridge_lambda_1(eq.params_dict))  # (n_zeta, m_b)
+    theta = 2 * np.pi * np.arange(m_b)[None, :] / m_b + eq.iota_b * ridge.zetas[:, None]
+    nodes = np.column_stack(
+        [
+            np.ones(theta.size),
+            np.mod(theta, 2 * np.pi).ravel(),
+            np.repeat(ridge.zetas, m_b),
+        ]
+    )
+    E = np.asarray(
+        ridge.compute(eq.params_dict, ridge.node_constants(nodes))[:, 0]
+    ).reshape(tied.shape)
+    left = tied - E
+    np.testing.assert_allclose(
+        left, np.broadcast_to(np.mean(left, axis=0), left.shape), atol=1e-11
+    )
+    assert np.max(np.abs(tied - tied.mean(axis=0))) > 1e-3  # the test is not empty
+
+    full = RidgeConcentricGrid(L=8, M=8, N=4, NFP=NFP, m_b=m_b, n_b=n_b)
+    half = RidgeSymConcentricGrid(L=8, M=8, N=4, NFP=NFP, m_b=m_b, n_b=n_b)
+    T = 2 * np.pi / NFP
+    nf, nh = np.asarray(full.nodes), np.asarray(half.nodes)
+    mirror = np.column_stack(
+        [nh[:, 0], np.mod(-nh[:, 1], 2 * np.pi), np.mod(-nh[:, 2], T)]
+    )
+
+    def key(q):
+        return np.round(
+            np.column_stack([q[:, 0], np.cos(q[:, 1]), np.sin(q[:, 1]), q[:, 2]]), 10
+        )
+
+    index = {tuple(k): i for i, k in enumerate(key(nf))}
+    j = np.array([index[tuple(k)] for k in key(mirror)])
+    F = np.asarray(eq.compute("|B|", grid=full)["|B|"])
+    Fh = np.asarray(eq.compute("|B|", grid=half)["|B|"])
+    np.testing.assert_allclose(F[j], Fh, rtol=1e-10)

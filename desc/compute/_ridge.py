@@ -92,8 +92,9 @@ def s_of_a(a, eps, m_b, b=RING_B):
     """
     u = m_b * np.asarray(a, dtype=float) / 2
     base = np.round(u / np.pi) * np.pi
+    x = u - base
     return (1 - b) * np.asarray(a) + b * (2 / m_b) * (
-        base + np.arctan(np.tan(u - base) / eps)
+        base + np.arctan2(np.sin(x), eps * np.cos(x))
     )
 
 
@@ -450,14 +451,20 @@ class RidgeSubtraction(IOAble):
     a trigonometric polynomial in α with ρ^p factors (regular at the axis),
     NFP-periodic, and odd under stellarator symmetry when λ_1 is.
 
-    When n_b and m_b are coprime, ridge k at ζ is ridge 0 at ζ + 2π q_k/NFP, with
-    q_k n_b = k (mod m_b), so every s_k is one function g(u) = λ_1(1, ι_b u, u) of
-    period P = 2π m_b/NFP. g is sampled at ``n_zeta`` ζ per field period on every
-    ridge (λ_1 from Gauss-Legendre panels of ``n_gl`` points between the corners, where
-    √g is smooth) and represented by its trigonometric interpolant without the mean
-    and the Nyquist mode (a fixed linear map, so E is linear in the samples and
-    differentiable in R, Z; for a stellarator-symmetric equilibrium only the sines are
-    kept, g being odd). Its derivatives in ζ are analytic.
+    The field-period map ζ → ζ + 2π/NFP carries ridge k to ridge k + n_b (mod m_b), so
+    the ridges fall into g = gcd(n_b, m_b) orbits of Q = m_b/g ridges each (orbit r
+    holds the ridges k = r (mod g); for n_b = 0 every ridge is its own orbit). Within
+    orbit r, ridge k at ζ is ridge r at ζ + 2π q_k/NFP, with q_k (n_b/g) = (k - r)/g
+    (mod Q), so the traces of the orbit are one function g_r(u) = λ_1(1, α_r + ι_b u, u)
+    of period P = 2π Q/NFP. When n_b and m_b are coprime there is a single orbit and
+    P = 2π m_b/NFP. Each g_r is sampled at ``n_zeta`` ζ per field period on every ridge
+    of its orbit (λ_1 from Gauss-Legendre panels of ``n_gl`` points between the
+    corners, where √g is smooth) and represented by its trigonometric interpolant
+    without the mean and the Nyquist mode (a fixed linear map, so E is linear in the
+    samples and differentiable in R, Z). For a stellarator-symmetric equilibrium only
+    the sines of g_0 are kept, ridge 0 being mapped to itself so that g_0 is odd; the
+    other orbits keep their interpolants as sampled. Their derivatives in ζ are
+    analytic.
 
     Parameters
     ----------
@@ -474,12 +481,6 @@ class RidgeSubtraction(IOAble):
 
     def __init__(self, eq, n_zeta=256, n_gl=32):
         m_b, n_b, NFP = int(eq.m_b), int(eq.n_b), int(eq.NFP)
-        errorif(
-            gcd(n_b, m_b) != 1,
-            NotImplementedError,
-            "the ridge subtraction assumes that the m_b ridges form one field line "
-            f"(gcd(n_b, m_b) = 1); got n_b = {n_b}, m_b = {m_b}",
-        )
         iota_b = eq.iota_b
         zetas = 2 * np.pi / NFP * np.arange(n_zeta) / n_zeta
         x, w = np.polynomial.legendre.leggauss(n_gl)
@@ -495,18 +496,30 @@ class RidgeSubtraction(IOAble):
         self._evaluator = SeparableRingEvaluator(
             eq, 1.0, aq, zetas, derivs=_derivs_of(["sqrt(g)"])
         )
-        ## the shifts of the ridges along the one field line, and the fit of g
-        q = (np.arange(m_b) * pow(n_b, -1, m_b)) % m_b
+        ## the orbits of the ridges under the field-period map (k -> k + n_b), the shift
+        ## of each ridge along its orbit, and the fit of each orbit's function g_r
+        g = gcd(n_b, m_b)  # gcd(0, m_b) = m_b: every ridge its own orbit
+        Q = m_b // g
+        k = np.arange(m_b)
+        orbit = k % g
+        inv = pow(n_b // g, -1, Q) if Q > 1 else 0
+        q = (((k - orbit) // g) * inv) % Q
+        self._orbit = orbit
         self._shift = 2 * np.pi * q / NFP
-        P = 2 * np.pi * m_b / NFP
-        u = (zetas[:, None] + self._shift[None, :]).ravel()
+        ## the ridges of orbit r in the order q = 0, ..., Q - 1
+        members = np.zeros((g, Q), dtype=int)
+        members[orbit, q] = k
+        self._members = members
+        P = 2 * np.pi * Q / NFP
+        u = (zetas[:, None] + 2 * np.pi * np.arange(Q)[None, :] / NFP).ravel()
         J = (u.size - 1) // 2
         self._omega = 2 * np.pi * np.arange(1, J + 1) / P
         ou = self._omega[:, None] * u[None, :]
         fit = np.concatenate([np.cos(ou), np.sin(ou)]) * (2.0 / u.size)
+        fits = np.repeat(fit[None], g, axis=0)
         if eq.sym:
-            fit[:J] = 0.0
-        self._fit = fit
+            fits[0, :J] = 0.0  # ridge 0 is mapped to itself, so g_0 is odd
+        self._fit = fits
         self._wq = np.tile(h * w, m_b).reshape(1, -1)
         self._ramp = (2 * np.pi - aq).reshape(1, -1)
         self._iota_b, self._m_b = iota_b, m_b
@@ -584,10 +597,15 @@ class RidgeSubtraction(IOAble):
             The columns E, E_t, E_z, E_tt, E_tz, E_zz, E_rt, E_rz.
 
         """
-        coeffs = self._fit @ self.ridge_lambda_1(params).ravel()
+        L1 = self.ridge_lambda_1(params)  # (n_zeta, m_b)
+        ## the samples of orbit r in the order of its fit: (g, n_zeta * Q)
+        samples = jnp.transpose(L1[:, self._members], (1, 0, 2)).reshape(
+            self._members.shape[0], -1
+        )
+        coeffs = jnp.einsum("rcs,rs->rc", self._fit, samples)[self._orbit]  # (m_b, 2J)
         ib = self._iota_b
         s0, s1, s2 = (
-            jnp.einsum("zkc,c->zk", nc["phi"][d], coeffs)[nc["jz"]] for d in range(3)
+            jnp.einsum("zkc,kc->zk", nc["phi"][d], coeffs)[nc["jz"]] for d in range(3)
         )
         A, At, Att, Ar, Art = nc["A"], nc["A_t"], nc["A_tt"], nc["A_r"], nc["A_rt"]
         E = [

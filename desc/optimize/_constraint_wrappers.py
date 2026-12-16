@@ -392,6 +392,16 @@ class LinearConstraintProjection(ObjectiveFunction):
             self._compressed_tangents = jnp.asarray(
                 self._structure.compress(self._feasible_tangents)
             )
+            self._factored = None
+            if self._structure_jac and getattr(self, "_use_factored", True):
+                from ._bspline_factored import build_factored
+
+                self._factored = build_factored(
+                    self._objective,
+                    self._structure,
+                    self._feasible_tangents,
+                    self._compressed_tangents,
+                )
 
     @property
     def structure(self):
@@ -444,8 +454,14 @@ class LinearConstraintProjection(ObjectiveFunction):
 
         """
         x = self.recover(x_reduced)
-        df = self._objective.jvp_scaled_error(self._compressed_tangents.T, x, constants)
-        J = CompressedJacobian(self._structure, df.T)
+        factored = getattr(self, "_factored", None) if constants is None else None
+        if factored is not None:
+            J = CompressedJacobian(self._structure, factored(x))
+        else:
+            df = self._objective.jvp_scaled_error(
+                self._compressed_tangents.T, x, constants
+            )
+            J = CompressedJacobian(self._structure, df.T)
         if not getattr(self, "_compressed_checked", False):
             # one time check of the assumed sparsity against a plain JVP
             self._compressed_checked = True
@@ -454,6 +470,14 @@ class LinearConstraintProjection(ObjectiveFunction):
                 self._feasible_tangents @ v, x, constants
             )
             err = jnp.max(jnp.abs(J @ v - ref)) / jnp.max(jnp.abs(ref))
+            if factored is not None and not err < 1e-8:
+                warnings.warn(
+                    "Factored B-spline Jacobian disagrees with a JVP, relative "
+                    + f"error {err:.2e}. Using grouped JVPs instead."
+                )
+                self._factored = None
+                self._compressed_checked = False
+                return self.jac_scaled_error_compressed(x_reduced, constants)
             errorif(
                 not err < 1e-8,
                 ValueError,

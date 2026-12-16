@@ -343,3 +343,54 @@ def test_block_svd_inv_null():
     for z in Z.T:
         cols = set(np.nonzero(np.abs(z) > 1e-12)[0])
         assert any(cols <= g for g in groups)
+
+
+@pytest.mark.unit
+def test_bspline_factored_jacobian():
+    """Factored compressed Jacobian equals grouped JVPs, with iota from the current."""
+    from desc.geometry import FourierRZToroidalSurface
+    from desc.objectives import (
+        ForceBalance,
+        ObjectiveFunction,
+        get_fixed_boundary_constraints,
+    )
+    from desc.objectives.getters import maybe_add_self_consistency
+    from desc.optimize._constraint_wrappers import LinearConstraintProjection
+    from desc.profiles import PowerSeriesProfile
+
+    surf = FourierRZToroidalSurface(
+        R_lmn=[10, 1, 0.2, 0.1],
+        Z_lmn=[-1, -0.2, 0.1],
+        modes_R=[[0, 0], [1, 0], [1, 1], [2, -1]],
+        modes_Z=[[-1, 0], [-1, 1], [-2, -1]],
+        NFP=3,
+    )
+    eq = Equilibrium(
+        surface=surf,
+        pressure=PowerSeriesProfile([1e3, 0, -1e3]),
+        current=PowerSeriesProfile([0, 0, 2e4]),
+        L=6,
+        M=3,
+        N=2,
+        L_grid=12,
+        radial_basis="bspline",
+        spline_degree=3,
+        spline_axis_power="full",
+        spline_radial_cut=0.5,
+    )
+    obj = ObjectiveFunction(ForceBalance(eq))
+    cons = ObjectiveFunction(
+        maybe_add_self_consistency(eq, get_fixed_boundary_constraints(eq))
+    )
+    lcp = LinearConstraintProjection(obj, cons)
+    lcp.build(verbose=0)
+    fj = lcp._factored
+    assert fj is not None
+    assert set(fj.surf_keys) == {"iota", "iota_r"}
+    # every color is one Fourier mode of one of R_lmn, Z_lmn, L_lmn
+    assert fj.mixed_cols.size == 0
+    rng = np.random.default_rng(0)
+    x = lcp.recover(lcp.x(eq) + 1e-2 * rng.normal(size=lcp._dim_x_reduced))
+    data = np.asarray(fj(x))
+    ref = np.asarray(obj.jvp_scaled_error(lcp._compressed_tangents.T, x)).T
+    np.testing.assert_allclose(data, ref, atol=1e-11 * np.abs(ref).max())

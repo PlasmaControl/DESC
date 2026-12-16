@@ -87,7 +87,12 @@ class BSplineStructure:
         lo = np.full(n, L, dtype=int)
         hi = np.full(n, -1, dtype=int)
         is_global = np.zeros(n, dtype=bool)
-        for key, idx in eq.x_idx.items():
+        # (parameter, m, n) of each variable if it only moves one Fourier mode of
+        # one radially local parameter, else -1 (see _bspline_factored)
+        nlocal = np.zeros(n, dtype=int)
+        gkey = np.full((n, 3), -1, dtype=int)
+        mixed = np.zeros(n, dtype=bool)
+        for pi, (key, idx) in enumerate(eq.x_idx.items()):
             idx = np.asarray(idx)
             if not idx.size or key in _INERT:
                 continue
@@ -97,6 +102,20 @@ class BSplineStructure:
                 sub = nz[idx]
                 lo = np.minimum(lo, np.where(sub, first[:, None], L).min(axis=0))
                 hi = np.maximum(hi, np.where(sub, last[:, None], -1).max(axis=0))
+                # one id per Fourier mode (m, n)
+                mid = (basis.modes[:, 1] + basis.M) * (2 * basis.N + 1) + (
+                    basis.modes[:, 2] + basis.N
+                )
+                big = np.iinfo(int).max
+                mmin = np.where(sub, mid[:, None], big).min(axis=0)
+                mmax = np.where(sub, mid[:, None], -1).max(axis=0)
+                touched = mmax >= 0
+                nlocal += touched
+                mixed |= touched & (mmin != mmax)
+                jj = np.nonzero(touched)[0]
+                gkey[jj, 0] = pi
+                gkey[jj, 1] = mmin[jj] // (2 * basis.N + 1) - basis.M
+                gkey[jj, 2] = mmin[jj] % (2 * basis.N + 1) - basis.N
             else:
                 is_global |= nz[idx].any(axis=0)
         is_global |= hi < lo  # nothing local found: be safe and treat as dense
@@ -104,13 +123,25 @@ class BSplineStructure:
         hi[is_global] = L - 1
         self.lo, self.hi = lo, hi
         self.num_global = int(is_global.sum())
+        simple = (~is_global) & (nlocal == 1) & (~mixed)
+        gkey[~simple] = -1
 
-        # interval graph coloring: variables with disjoint supports share a JVP
-        order = np.lexsort((hi, lo))
+        # Interval graph coloring: variables with disjoint supports share a JVP.
+        # The variables are colored per (parameter, m, n) group, so that every color
+        # holds one Fourier mode of one parameter; the variables that move several
+        # modes or parameters are colored together, after all others.
+        groups, group_id = np.unique(gkey, axis=0, return_inverse=True)
+        group_id = np.asarray(group_id).ravel()
+        if n and groups[0, 0] == -1:  # the mixed group goes last
+            group_id = np.where(group_id == 0, groups.shape[0], group_id)
+        order = np.lexsort((hi, lo, group_id))
         color = np.zeros(n, dtype=int)
         free = []  # heap of (last interval used, color)
         ncolors = 0
+        prev = None
         for j in order:
+            if group_id[j] != prev:
+                free, prev = [], group_id[j]
             if free and free[0][0] < lo[j]:
                 _, c = heapq.heappop(free)
             else:
@@ -120,6 +151,9 @@ class BSplineStructure:
             heapq.heappush(free, (hi[j], c))
         self.color = color
         self.num_colors = ncolors
+        # (index of the parameter in x_idx, m, n) of every color, -1 if mixed
+        self.color_group = np.full((ncolors, 3), -1, dtype=int)
+        self.color_group[color] = gkey
         # colmap[e, c]: the variable of group c that is active in interval e, or -1
         colmap = np.full((L, ncolors), -1, dtype=int)
         for j in range(n):

@@ -1776,6 +1776,42 @@ class ConcentricGrid(_Grid):
             self._weights = self._scale_weights()
 
 
+def spline_grid_mres(basis, rho, M_grid):
+    """Poloidal grid resolution at each radius for a B-spline radial basis.
+
+    The largest poloidal mode number with a radial function that is nonzero at
+    ``rho``, scaled by ``M_grid / basis.M``.
+
+    Parameters
+    ----------
+    basis : BSplineDoubleFourierBasis
+        Basis of the equilibrium.
+    rho : array-like
+        Radial nodes.
+    M_grid : int
+        Poloidal grid resolution on the outer surfaces.
+
+    Returns
+    -------
+    mres : ndarray of int
+        Poloidal resolution for each node in ``rho``.
+
+    """
+    rho = np.asarray(rho, dtype=float)
+    knots = np.asarray(basis.knots)
+    nint = knots.size - 1
+    modes = np.asarray(basis.modes)
+    first, last = basis.radial_support(modes[:, 0], modes[:, 1])
+    mmax = np.zeros(nint, dtype=int)
+    am = np.abs(modes[:, 1])
+    for e in range(nint):
+        on = (first <= e) & (last >= e)
+        mmax[e] = am[on].max() if on.any() else 0
+    elem = np.clip(np.searchsorted(knots, rho, side="right") - 1, 0, nint - 1)
+    scale = M_grid / max(basis.M, 1)
+    return np.ceil(mmax[elem] * scale - 1e-12).astype(int)
+
+
 class SplineConcentricGrid(ConcentricGrid):
     """Concentric grid on given radial nodes, for B-spline radial bases.
 
@@ -1801,13 +1837,21 @@ class SplineConcentricGrid(ConcentricGrid):
         Radius, as a fraction of 1, inside which the poloidal resolution falls off.
     m_min : int
         Smallest poloidal resolution on any surface.
+    mres : array-like, optional
+        Poloidal resolution of each surface, in the order of the sorted ``rho``.
+        Overrides ``cut``. Use it to follow the poloidal modes that are actually
+        present at each radius (see ``spline_grid_mres``): with a B-spline basis the
+        functions kept by ``radial_cut`` reach further in than ``cut * m / M``,
+        by up to the support width of a spline.
 
     """
 
-    def __init__(self, rho, M, N, NFP=1, sym=False, cut=1.0, m_min=2):
-        self._rho_in = np.sort(np.asarray(rho, dtype=float))
+    def __init__(self, rho, M, N, NFP=1, sym=False, cut=1.0, m_min=2, mres=None):
+        order = np.argsort(np.asarray(rho, dtype=float))
+        self._rho_in = np.asarray(rho, dtype=float)[order]
         self._cut = float(cut)
         self._m_min = int(m_min)
+        self._mres_in = None if mres is None else np.asarray(mres, dtype=int)[order]
         super().__init__(
             L=2 * (self._rho_in.size - 1), M=M, N=N, NFP=NFP, sym=sym, axis=False
         )
@@ -1822,8 +1866,11 @@ class SplineConcentricGrid(ConcentricGrid):
         drho = _midpoint_spacing(rho, jnp=np)
         r, t, dr, dt = [], [], [], []
         for i, rr in enumerate(rho):
-            frac = min(1.0, rr / self._cut) if self._cut > 0 else 1.0
-            mres = max(min(self._m_min, M), int(np.ceil(M * frac - 1e-12)))
+            if getattr(self, "_mres_in", None) is not None:
+                mres = max(min(self._m_min, M), min(M, int(self._mres_in[i])))
+            else:
+                frac = min(1.0, rr / self._cut) if self._cut > 0 else 1.0
+                mres = max(min(self._m_min, M), int(np.ceil(M * frac - 1e-12)))
             ntheta = 2 * mres + 1
             if self.sym:
                 ntheta += 1

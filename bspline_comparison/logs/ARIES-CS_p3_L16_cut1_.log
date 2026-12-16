@@ -1,0 +1,38 @@
+after fit: F_norm 2.176e-01 axis_R 8.737269
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed current
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+ObjectiveFunction deriv_mode : blocked
+lcfs R jac_chunk_size: None
+lcfs Z jac_chunk_size: None
+fixed Psi jac_chunk_size: None
+fixed pressure jac_chunk_size: None
+fixed current jac_chunk_size: None
+fixed sheet current jac_chunk_size: None
+self_consistency R jac_chunk_size: None
+self_consistency Z jac_chunk_size: None
+lambda gauge jac_chunk_size: None
+axis R self consistency jac_chunk_size: None
+axis Z self consistency jac_chunk_size: None
+Timer: Objective build = 426 ms
+Timer: LinearConstraintProjection build = 8.17 sec
+Number of parameters: 6375
+Number of objectives: 16900
+Timer: Initializing the optimization = 8.69 sec
+
+Starting optimization
+Using method: lsq-exact
+   Iteration     Total nfev        Cost      Cost reduction    Step norm     Optimality   
+       0              1          3.476e-02                                    8.688e-02   
+       1              2          2.732e-02      7.441e-03      2.166e+00      1.188e-01   
+       2              3          4.240e-04      2.689e-02      9.435e-01      6.676e-03   
+       3              5          3.263e-05      3.914e-04      4.389e-01      2.593e-03   
+       4              7          6.316e-06      2.631e-05      2.285e-01      1.065e-03   

@@ -115,22 +115,6 @@ def test_bspline_axis_power():
                 np.testing.assert_allclose(fd, an, atol=1e-6 * max(1, np.abs(an).max()))
 
 
-def _blocks_to_dense(st, D, E):
-    """Dense matrix from the block tridiagonal storage of BSplineStructure."""
-    D, E = np.asarray(D), np.asarray(E)
-    n = st.num_vars
-    B = np.zeros((n, n))
-    idx = [np.where(st.blk == k)[0] for k in range(st.num_blocks)]
-    for k in range(st.num_blocks):
-        lk = st.loc[idx[k]]
-        B[np.ix_(idx[k], idx[k])] = D[k][np.ix_(lk, lk)]
-        if k + 1 < st.num_blocks:
-            Ek = E[k][np.ix_(st.loc[idx[k + 1]], lk)]
-            B[np.ix_(idx[k + 1], idx[k])] = Ek
-            B[np.ix_(idx[k], idx[k + 1])] = Ek.T
-    return B
-
-
 @pytest.mark.unit
 def test_bspline_structured_jacobian_and_banded_solve():
     """Compressed Jacobian and block tridiagonal solve agree with dense versions."""
@@ -205,18 +189,17 @@ def test_bspline_structured_jacobian_and_banded_solve():
     J = Jc.todense()
     np.testing.assert_allclose(J, J0 * d, atol=1e-6 * np.abs(J).max())
 
-    # block tridiagonal normal equations equal the dense ones
-    D, E = Jc.normal_blocks()
+    # block banded normal equations equal the dense ones
+    A = Jc.normal_blocks()
     B = J.T @ J
-    np.testing.assert_allclose(_blocks_to_dense(st, D, E), B, atol=1e-12)
+    np.testing.assert_allclose(st.band_to_dense(A), B, atol=1e-12)
 
     # block Cholesky solve equals the dense solve
-    real = np.arange(st.block_size)[None, :] < st.block_sizes[:, None]
     alpha = 1e-3
-    Ld, Lo = _block_cholesky(D, E, jnp.where(real, alpha, 0.0))
-    assert not _block_chol_failed(Ld, jnp.asarray(real))
+    fac = _block_cholesky(A, alpha)
+    assert not _block_chol_failed(fac[0])
     b = rng.normal(size=st.num_vars)
-    xb = st.from_blocks(_block_solve(Ld, Lo, st.to_blocks(jnp.asarray(b))))
+    xb = st.from_blocks(_block_solve(fac, st.to_blocks(jnp.asarray(b))))
     xd = np.linalg.solve(B + alpha * np.eye(st.num_vars), b)
     np.testing.assert_allclose(xb, xd, atol=1e-9 * np.abs(xd).max())
 
@@ -225,7 +208,7 @@ def test_bspline_structured_jacobian_and_banded_solve():
     Q, R = np.linalg.qr(J)
     p_newton = np.linalg.lstsq(J, -f, rcond=None)[0]
     for radius in [1e-3, 1e-1]:
-        p, hit, _ = trust_region_step_block(jnp.asarray(f), Jc, D, E, radius, 1e-6)
+        p, hit, _ = trust_region_step_block(jnp.asarray(f), Jc, A, radius, 1e-6)
         pq, hitq, _ = trust_region_step_exact_qr(
             jnp.asarray(p_newton), jnp.asarray(Q.T @ f), jnp.asarray(R), radius
         )
@@ -234,7 +217,7 @@ def test_bspline_structured_jacobian_and_banded_solve():
     # unconstrained step: J.T@J is singular to working precision here, so the
     # step can differ from the min-norm one in the near null space, but it has
     # to solve the least squares problem as well
-    p, hit, alpha = trust_region_step_block(jnp.asarray(f), Jc, D, E, 1e10, 1e-6)
+    p, hit, alpha = trust_region_step_block(jnp.asarray(f), Jc, A, 1e10, 1e-6)
     assert not hit and alpha == 0
     r_block = np.linalg.norm(J @ np.asarray(p) + f)
     r_lstsq = np.linalg.norm(J @ p_newton + f)
@@ -244,20 +227,15 @@ def test_bspline_structured_jacobian_and_banded_solve():
     # exactly singular J.T@J (a zero column): the factorization fails at alpha=0,
     # falls back to a small shift, and the step still solves the problem
     j0 = st.num_vars // 2
-    data = np.array(Jc.data)
-    data[:, st.color[j0]] = np.where(
-        np.asarray(st.colmap)[st.row_elem, st.color[j0]] == j0,
-        0.0,
-        data[:, st.color[j0]],
-    )
-    Js = CompressedJacobian(st, jnp.asarray(data))
+    d0 = np.ones(st.num_vars)
+    d0[j0] = 0.0
+    Js = CompressedJacobian(st, jnp.array(Jc.data), local=True).scale_columns(d0)
     Jd = Js.todense()
     assert np.all(Jd[:, j0] == 0)
-    Ds, Es = Js.normal_blocks()
-    Ld, _ = _block_cholesky(Ds, Es, jnp.where(real, 0.0, 0.0))
-    assert _block_chol_failed(Ld, jnp.asarray(real))
+    As = Js.normal_blocks()
+    assert _block_chol_failed(_block_cholesky(As, 0.0)[0])
     fs = f - Jd @ (0.1 * rng.normal(size=st.num_vars))  # consistent part plus f
-    p, hit, alpha = trust_region_step_block(jnp.asarray(fs), Js, Ds, Es, 1e10, 1e-6)
+    p, hit, alpha = trust_region_step_block(jnp.asarray(fs), Js, As, 1e10, 1e-6)
     p = np.asarray(p)
     assert np.all(np.isfinite(p)) and not hit
     assert abs(p[j0]) < 1e-8 * np.linalg.norm(p)
@@ -267,7 +245,7 @@ def test_bspline_structured_jacobian_and_banded_solve():
     # and with a trust region, the same step as QR
     Q, R = np.linalg.qr(Jd)
     for radius in [1e-3, 1e-1]:
-        p, hit, _ = trust_region_step_block(jnp.asarray(fs), Js, Ds, Es, radius, 1e-6)
+        p, hit, _ = trust_region_step_block(jnp.asarray(fs), Js, As, radius, 1e-6)
         pq, hitq, _ = trust_region_step_exact_qr(
             jnp.asarray(pl), jnp.asarray(Q.T @ fs), jnp.asarray(R), radius
         )
@@ -282,3 +260,142 @@ def test_bspline_structured_jacobian_and_banded_solve():
         eq.solve(maxiter=30, verbose=0, options={"tr_method": tr})
         f = eq.compute(names, grid=grid)
         assert f["<|F|>_vol"] / f["<|grad(|B|^2)|/2mu0>_vol"] < 1e-4
+
+
+@pytest.mark.unit
+def test_bspline_radial_cut():
+    """radial_cut drops the inner functions of high m and keeps the others as is."""
+    full = BSplineDoubleFourierBasis(L=16, M=12, N=0, degree=3, axis_power="full")
+    cut = BSplineDoubleFourierBasis(
+        L=16, M=12, N=0, degree=3, axis_power="full", radial_cut=1.0
+    )
+    r = np.linspace(0, 1, 41)
+    assert cut.num_radial(0) == full.num_radial(0)
+    assert cut.num_radial(12) == 1  # only the function that sets the boundary value
+    for m in [3, 8, 12]:
+        drop = int(full.num_radial(m) - cut.num_radial(m))
+        assert drop > 0
+        lc = np.arange(int(cut.num_radial(m)))
+        np.testing.assert_allclose(
+            cut.radial(r, lc, np.full_like(lc, m)),
+            full.radial(r, lc + drop, np.full_like(lc, m)),
+        )
+        # every function left reaches beyond rho = m / M (m = M keeps the boundary one)
+        _, last = cut.radial_support(lc, np.full_like(lc, m))
+        assert cut.knots[last.min() + 1] > m / 12 or m == 12
+
+
+@pytest.mark.unit
+def test_spline_concentric_grid():
+    """Poloidal nodes fall off linearly inside the cut radius."""
+    from desc.grid import SplineConcentricGrid
+
+    rho = np.array([0.1, 0.5, 0.9])
+    grid = SplineConcentricGrid(rho, M=10, N=2, NFP=3, cut=1.0)
+    ntheta = [np.sum(grid.nodes[:, 0] == r) // 5 for r in rho]
+    assert ntheta == [2 * 2 + 1, 2 * 5 + 1, 2 * 9 + 1]
+    assert grid.num_zeta == 5
+    np.testing.assert_allclose(grid.weights.sum(), 4 * np.pi**2)
+
+
+@pytest.mark.unit
+def test_block_svd_inv_null():
+    """Block factorization gives the same projector, with null vectors kept local."""
+    from desc.objectives.utils import _block_svd_inv_null
+    from desc.utils import svd_inv_null
+
+    rng = np.random.default_rng(1)
+    A = np.zeros((4, 9))
+    A[0, [0, 1, 2]] = rng.normal(size=3)
+    A[1, [1, 2]] = rng.normal(size=2)
+    A[2, [5, 6]] = rng.normal(size=2)
+    A[3, [5, 6]] = 2 * A[2, [5, 6]]  # degenerate row
+    Ainv, Z = _block_svd_inv_null(A)
+    Ainv0, Z0 = svd_inv_null(A)
+    np.testing.assert_allclose(Ainv, Ainv0, atol=1e-12)
+    np.testing.assert_allclose(A @ Z, 0, atol=1e-12)
+    assert Z.shape == Z0.shape
+    np.testing.assert_allclose(Z @ Z.T, Z0 @ Z0.T, atol=1e-12)
+    # every null vector stays inside one coupled group of columns
+    groups = [{0, 1, 2}, {3}, {4}, {5, 6}, {7}, {8}]
+    for z in Z.T:
+        cols = set(np.nonzero(np.abs(z) > 1e-12)[0])
+        assert any(cols <= g for g in groups)
+
+
+@pytest.mark.unit
+def test_bspline_factored_jacobian():
+    """Factored compressed Jacobian equals grouped JVPs, with iota from the current."""
+    from desc.geometry import FourierRZToroidalSurface
+    from desc.objectives import (
+        ForceBalance,
+        ObjectiveFunction,
+        get_fixed_boundary_constraints,
+    )
+    from desc.objectives.getters import maybe_add_self_consistency
+    from desc.optimize._constraint_wrappers import LinearConstraintProjection
+    from desc.profiles import PowerSeriesProfile
+
+    surf = FourierRZToroidalSurface(
+        R_lmn=[10, 1, 0.2, 0.1],
+        Z_lmn=[-1, -0.2, 0.1],
+        modes_R=[[0, 0], [1, 0], [1, 1], [2, -1]],
+        modes_Z=[[-1, 0], [-1, 1], [-2, -1]],
+        NFP=3,
+    )
+    eq = Equilibrium(
+        surface=surf,
+        pressure=PowerSeriesProfile([1e3, 0, -1e3]),
+        current=PowerSeriesProfile([0, 0, 2e4]),
+        L=6,
+        M=3,
+        N=2,
+        L_grid=12,
+        radial_basis="bspline",
+        spline_degree=3,
+        spline_axis_power="full",
+        spline_radial_cut=0.5,
+    )
+    obj = ObjectiveFunction(ForceBalance(eq))
+    cons = ObjectiveFunction(
+        maybe_add_self_consistency(eq, get_fixed_boundary_constraints(eq))
+    )
+    lcp = LinearConstraintProjection(obj, cons)
+    lcp.build(verbose=0)
+    fj = lcp._factored
+    assert fj is not None
+    assert set(fj.surf_keys) == {"iota", "iota_r"}
+    # every color is one Fourier mode of one of R_lmn, Z_lmn, L_lmn
+    assert fj.mixed_cols.size == 0
+    rng = np.random.default_rng(0)
+    x = lcp.recover(lcp.x(eq) + 1e-2 * rng.normal(size=lcp._dim_x_reduced))
+    data = np.asarray(fj(x))
+    ref = np.asarray(obj.jvp_scaled_error(lcp._compressed_tangents.T, x)).T
+    from desc.backend import jnp
+    from desc.optimize._bspline_structure import CompressedJacobian
+
+    ref = np.asarray(CompressedJacobian(lcp._structure, jnp.asarray(ref)).data)
+    np.testing.assert_allclose(data, ref, atol=1e-11 * np.abs(ref).max())
+
+
+@pytest.mark.unit
+def test_spline_grid_mres_covers_kept_modes():
+    """The poloidal resolution resolves every mode with a function at the node."""
+    from desc.grid import SplineConcentricGrid, spline_grid_mres
+
+    basis = BSplineDoubleFourierBasis(
+        L=8, M=6, N=0, degree=3, axis_power="full", radial_cut=0.5
+    )
+    rho = np.linspace(0.02, 1, 40)
+    mres = spline_grid_mres(basis, rho, 12)
+    for i, r in enumerate(rho):
+        vals = np.asarray(
+            basis.radial(np.array([r]), basis.modes[:, 0], basis.modes[:, 1])
+        )
+        present = np.abs(basis.modes[np.abs(vals[0]) > 0, 1])
+        assert mres[i] >= 2 * present.max()
+    # the linear rule cut * m / M misses some of them near the axis
+    assert mres[0] > np.ceil(12 * rho[0] / 0.5)
+    grid = SplineConcentricGrid(rho, M=12, N=0, mres=mres)
+    counts = np.bincount(np.unique(grid.nodes[:, 0], return_inverse=True)[1])
+    np.testing.assert_array_equal(counts, 2 * np.maximum(mres, 2) + 1)

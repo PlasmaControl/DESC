@@ -166,6 +166,10 @@ class Equilibrium(IOAble, Optimizable):
     spline_axis_power : int or ``'full'``
         Largest power of rho factored out of each Fourier mode of the spline basis,
         see ``BSplineDoubleFourierBasis``. Default 0.
+    spline_radial_cut : float
+        Drop inner radial functions of high-m modes of the spline basis, see
+        ``BSplineDoubleFourierBasis``. A nonzero value also switches the default force
+        balance grid to a ``SplineConcentricGrid`` with the same cut. Default 0.
     check_orientation : bool
         ensure that this equilibrium has a right handed orientation. Do not set to False
         unless you are sure the parameterization you have given is right handed
@@ -257,6 +261,7 @@ class Equilibrium(IOAble, Optimizable):
         spline_degree=5,
         spline_knots=None,
         spline_axis_power=0,
+        spline_radial_cut=0.0,
         **kwargs,
     ):
         errorif(
@@ -352,6 +357,7 @@ class Equilibrium(IOAble, Optimizable):
                     degree=int(spline_degree),
                     knots=spline_knots,
                     axis_power=spline_axis_power,
+                    radial_cut=spline_radial_cut,
                 )
                 for s in (self._R_sym, self._Z_sym, self._Z_sym)
             )
@@ -656,11 +662,18 @@ class Equilibrium(IOAble, Optimizable):
             Whether to enforce stellarator symmetry.
 
         """
-        errorif(
-            self.radial_basis == "bspline",
-            NotImplementedError,
-            "change_resolution is not implemented for radial_basis='bspline'",
-        )
+        if self.radial_basis == "bspline":
+            # only a no-op is supported, so that continuation steps at fixed
+            # resolution (pressure and boundary stepping) work for spline equilibria
+            current = (self.L, self.M, self.N, self.L_grid, self.M_grid, self.N_grid)
+            current += (self.NFP, self.sym)
+            asked = (L, M, N, L_grid, M_grid, N_grid, NFP, sym)
+            errorif(
+                any(a is not None and a != c for a, c in zip(asked, current)),
+                NotImplementedError,
+                "change_resolution is not implemented for radial_basis='bspline'",
+            )
+            return
         warnif(
             L is not None and L < self.L,
             UserWarning,

@@ -1,0 +1,43 @@
+after fit: F_norm 6.572e-03 axis_R 1.606986
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed current
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+ObjectiveFunction deriv_mode : blocked
+lcfs R jac_chunk_size: None
+lcfs Z jac_chunk_size: None
+fixed Psi jac_chunk_size: None
+fixed pressure jac_chunk_size: None
+fixed current jac_chunk_size: None
+fixed sheet current jac_chunk_size: None
+self_consistency R jac_chunk_size: None
+self_consistency Z jac_chunk_size: None
+lambda gauge jac_chunk_size: None
+axis R self consistency jac_chunk_size: None
+axis Z self consistency jac_chunk_size: None
+Timer: Objective build = 454 ms
+Timer: LinearConstraintProjection build = 13.6 sec
+Number of parameters: 8340
+Number of objectives: 17750
+Timer: Initializing the optimization = 14.2 sec
+
+Starting optimization
+Using method: lsq-exact
+   Iteration     Total nfev        Cost      Cost reduction    Step norm     Optimality   
+       0              1          1.905e-02                                    3.371e-02   
+       1              3          8.798e-03      1.026e-02      1.349e+03      3.784e-02   
+       2              4          8.942e-04      7.903e-03      6.264e+03      7.061e-03   
+       3              6          1.863e-04      7.079e-04      6.147e+03      3.570e-03   
+       4              8          2.051e-05      1.658e-04      2.535e+03      1.223e-03   
+       5             10          2.604e-06      1.791e-05      8.860e+02      3.096e-04   
+       6             12          4.020e-07      2.202e-06      5.542e+02      8.626e-05   
+       7             14          2.887e-07      1.133e-07      1.717e+02      2.857e-05   
+       8             16          2.774e-07      1.132e-08      1.052e+02      7.241e-06   
+       9             18          2.766e-07      8.521e-10      4.116e+01      1.852e-06   

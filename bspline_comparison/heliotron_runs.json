@@ -1,0 +1,15 @@
+[
+ {
+  "label": "z_direct",
+  "basis": "zernike",
+  "mode": "direct",
+  "L": 24,
+  "modes": 598,
+  "F_norm": 0.0002754866427626632,
+  "total_time_s": 1174.9035604000092,
+  "iterations": 300,
+  "solves": 1,
+  "steps": 1,
+  "nested": true
+ }
+]

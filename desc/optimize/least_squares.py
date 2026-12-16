@@ -373,7 +373,7 @@ def lsqtr(  # noqa: C901
                 )
             elif tr_method == "banded":
                 step_h, hits_boundary, alpha = trust_region_step_block(
-                    f_a, J_a, *B_h, float(trust_radius), float(alpha)
+                    f_a, J_a, B_h, float(trust_radius), float(alpha)
                 )
                 alpha = jnp.float64(alpha)
             elif tr_method == "qr":

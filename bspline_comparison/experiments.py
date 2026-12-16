@@ -6,7 +6,8 @@ Usage:
 
 Keys (defaults in brackets): L [DOF matched], nq [as compare.py] Gauss points per
 radial interval, degree [5], axis_power [0] (int or "full"), first [1.0] size of the
-first radial interval relative to uniform, maxiter [200], tr [qr], basis [bspline, or "zernike" with L] , init [default
+first radial interval relative to uniform, cut [0] radial_cut of the basis (also switches
+to the matching SplineConcentricGrid), maxiter [200], tr [qr], basis [bspline, or "zernike" with L] , init [default
 scaled boundary guess, or "zernike" to start from eq_NAME_zernike.h5].
 
 Results are appended to experiments_NAME.json, profiles go to exp_NAME_LABEL.npz.
@@ -112,6 +113,7 @@ opts = dict(a.split("=") for a in sys.argv[3:])
 degree = int(opts.get("degree", 5))
 axis_power = opts.get("axis_power", "0")
 axis_power = axis_power if axis_power == "full" else int(axis_power)
+cut = float(opts.get("cut", 0.0))
 first = float(opts.get("first", 1.0))
 maxiter = int(opts.get("maxiter", 200))
 tr = opts.get("tr", "qr")
@@ -120,7 +122,7 @@ sym = "cos" if ref.sym else False
 
 def n_modes(Ls):
     return BSplineDoubleFourierBasis(
-        Ls, ref.M, ref.N, ref.NFP, sym, degree, axis_power=axis_power
+        Ls, ref.M, ref.N, ref.NFP, sym, degree, axis_power=axis_power, radial_cut=cut
     ).num_modes
 
 
@@ -163,6 +165,7 @@ else:
         spline_degree=degree,
         spline_knots=knots,
         spline_axis_power=axis_power,
+        spline_radial_cut=cut,
         **common,
     )
 if opts.get("init") == "zernike":
@@ -182,6 +185,10 @@ if src is not None:
     eq.axis = eq.get_axis()  # keep the stored axis consistent with the fit
     d0 = diagnostics(eq)
     print("after fit: F_norm %.3e axis_R %.6f" % (d0["F_norm"], d0["axis_R"]), flush=True)
+    if opts.get("fitonly"):  # representation check: how well the basis holds the start
+        summarize(d0, dict(basis=eq.radial_basis, L=Ls, degree=degree, cut=cut,
+                           modes=int(eq.R_basis.num_modes), fitonly=True))
+        sys.exit()
 
 # pressure continuation: "pstages=0,1" solves at zero pressure first, then at full
 pstages = [float(v) for v in opts.get("pstages", "1").split(",")]
@@ -218,6 +225,7 @@ summarize(
         nq=nq,
         degree=degree,
         axis_power=str(axis_power),
+        cut=cut,
         first=first,
         tr=tr,
         modes=int(eq.R_basis.num_modes),

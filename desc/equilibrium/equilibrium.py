@@ -1340,7 +1340,7 @@ class Equilibrium(Optimizable, _MagneticField):
             {', '.join(methods)}"""
 
         # Convert coords to a 2D Jax array
-        coords = jnp.atleast_2d(coords)
+        coords = jnp.atleast_2d(jnp.asarray(coords))
 
         # Biot-Savart method
         if method == methods[0]:

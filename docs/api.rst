@@ -12,6 +12,7 @@ Basis
 
     desc.basis.ChebyshevDoubleFourierBasis
     desc.basis.ChebyshevPolynomial
+    desc.basis.DoubleChebyshevFourierBasis
     desc.basis.DoubleFourierSeries
     desc.basis.FourierSeries
     desc.basis.FourierZernikeBasis
@@ -146,6 +147,7 @@ Grid
     :template: class.rst
 
     desc.grid.ConcentricGrid
+    desc.grid.CylindricalGrid
     desc.grid.Grid
     desc.grid.LinearGrid
     desc.grid.QuadratureGrid
@@ -186,6 +188,7 @@ Magnetic Fields
     desc.magnetic_fields.FourierCurrentPotentialField
     desc.magnetic_fields.MagneticFieldFromUser
     desc.magnetic_fields.OmnigenousField
+    desc.magnetic_fields.PlasmaField
     desc.magnetic_fields.PoloidalMagneticField
     desc.magnetic_fields.ScalarPotentialField
     desc.magnetic_fields.ScaledMagneticField

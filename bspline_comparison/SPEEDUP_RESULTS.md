@@ -138,3 +138,32 @@ explicit inverse diagonal blocks. The same layout (unrolled blocks, dense block
 products) should map well to a GPU, where the batched block products dominate. The
 unrolled band Cholesky compiles one kernel per block, so compile time grows with the
 number of intervals (2.7 s for degree 5, 16 intervals on CPU).
+
+## Memory for degree 5 (needed before any degree 5 solve)
+
+Degree 5, 16 intervals, 2 Gauss points per interval ran out of memory (over 14 GB).
+Two causes, both fixed in b4e914e:
+
+- The factored Jacobian formed the (nodes, colors) products of all fields of a group
+  at once. It now works on 128 colors at a time (`lax.map`): peak 8.5 GB+ -> 5.2 GB.
+- The one-time check of the factored Jacobian against a plain JVP of the objective.
+  LinearConstraintProjection runs the objective unjitted, and that JVP alone needed
+  over 8 GB. The check now uses Richardson extrapolated central differences of the
+  residual (step 1e-5 relative, agreement 3e-10, tolerance 1e-6).
+
+Whole-solve peak is now about 8 GB for degree 5, 16 intervals.
+
+## Grid near the axis (from the comparison thread's note, c42beb6)
+
+The radial-cut grid gave surface rho `ceil(M * rho / cut)` poloidal modes, which
+ignores the spline support width: near the axis it had far fewer poloidal points than
+the modes present (comparison thread: iota off by up to 2.4% near the axis on NCSX).
+`spline_grid_mres` now takes, per surface, the largest |m| with a kept radial function
+that is nonzero there (9bf74c4). This adds nodes: degree 5, 16 intervals, 3 points per
+interval goes to 22050 nodes. The same note found 2 points per interval too few for
+degree 5, so the converged runs below use 3.
+
+## Converged reference: Zernike L=24 (NCSX, stored surfaces, pressure 0 then full)
+
+25 + 75 iterations, 2298 s (515 s + 1783 s), force error 1.74e-3 (stored solution
+1.73e-3). Same script and protocol as the spline runs (`speedup/timed_solve.py`).

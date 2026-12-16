@@ -142,5 +142,29 @@
   "cut": 0.5,
   "modes": 1917,
   "fitonly": true
+ },
+ {
+  "label": "p5_L12_cut0.5",
+  "F_norm": 0.1812688139896046,
+  "dR_max": 0.028573795221081166,
+  "dZ_max": 0.08243156375126276,
+  "daxis_R": 3.667802802476139e-05,
+  "free_profile": "iota",
+  "dprofile_max_rel": 0.005515231870359007,
+  "basis": "bspline",
+  "L": 12,
+  "nq": 2,
+  "degree": 5,
+  "axis_power": "full",
+  "cut": 0.5,
+  "first": 1.0,
+  "tr": "banded",
+  "modes": 2931,
+  "grid_nodes": 8875,
+  "solve_time_s": 6283.031703233719,
+  "iterations": 85,
+  "pstages": "0,1",
+  "init": "stock",
+  "message": "Maximum number of iterations has been exceeded."
  }
 ]

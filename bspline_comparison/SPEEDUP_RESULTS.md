@@ -201,3 +201,18 @@ stage 1 took 515 s in the first run and 448 s here, and its stage 2 iterations t
 23.8 s each in the first run against 18.2 s here. Within that noise the spline and
 Zernike L=24 cost about the same per iteration and reach the same force error in the
 same number of iterations.
+
+## Fewer collocation nodes: 2 Gauss points per interval instead of 3
+
+Degree 5, 16 intervals, with the new grid near the axis: 14700 nodes instead of 22050.
+
+| points per interval | stage 1 (25 its) | stage 2 (40 its) | total | force error |
+|---|---|---|---|---|
+| 3 | 592 s | 900 s | 1492 s | 1.756e-3 |
+| 2 | 436 s | 674 s | 1110 s | 1.33e-1 |
+
+Each iteration is about 25 percent cheaper, but with 2 points the solve drives the
+residual down on the nodes (final cost 5.5e-7) while the force error between them is
+75 times worse. This agrees with the comparison thread's note (degree 5 with 2 points
+fitted its own nodes to 9.7e-4 but was 0.18 between them). 3 points per interval is
+the floor for degree 5; collocation cannot be cut this way.

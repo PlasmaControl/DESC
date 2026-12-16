@@ -261,6 +261,7 @@ class PlasmaField(_MagneticField):
         params=None,
         basis="rpz",
         source_grid=None,
+        transforms=None,
         chunk_size=None,
     ):
         """Compute magnetic vector potential at a set of points.
@@ -278,6 +279,8 @@ class PlasmaField(_MagneticField):
             Basis for input coordinates and returned magnetic vector potential.
         source_grid : Grid, int or None or array-like, optional
             Unused by this MagneticField class, only kept for API compatibility.
+        transforms : dict of Transform
+            Not used for this subclass.
         chunk_size : int or None
             Size to split computation into chunks of evaluation points.
             If no chunking should be done or the chunk size is the full input

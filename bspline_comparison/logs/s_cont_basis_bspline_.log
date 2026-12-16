@@ -1,0 +1,30 @@
+================
+Step 2
+================
+Spectral indexing: ansi
+Spectral resolution (L,M,N)=(16,12,3)
+Node resolution (L,M,N)=(48,18,6)
+Boundary ratio = 0.0
+Pressure ratio = 0.5
+Perturbation Order = 1
+Objective: force
+Optimizer: lsq-exact
+================
+Perturbing equilibrium
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Perturbing p_l
+Factorizing linear constraints
+Computing df
+Factoring df

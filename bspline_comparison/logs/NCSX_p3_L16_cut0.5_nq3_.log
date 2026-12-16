@@ -1,0 +1,175 @@
+after fit: F_norm 3.773e-02 axis_R 1.606986
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed current
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+ObjectiveFunction deriv_mode : blocked
+lcfs R jac_chunk_size: None
+lcfs Z jac_chunk_size: None
+fixed Psi jac_chunk_size: None
+fixed pressure jac_chunk_size: None
+fixed current jac_chunk_size: None
+fixed sheet current jac_chunk_size: None
+self_consistency R jac_chunk_size: None
+self_consistency Z jac_chunk_size: None
+lambda gauge jac_chunk_size: None
+axis R self consistency jac_chunk_size: None
+axis Z self consistency jac_chunk_size: None
+Timer: Objective build = 467 ms
+Timer: LinearConstraintProjection build = 11.5 sec
+Number of parameters: 9078
+Number of objectives: 35450
+Timer: Initializing the optimization = 12.1 sec
+
+Starting optimization
+Using method: lsq-exact
+   Iteration     Total nfev        Cost      Cost reduction    Step norm     Optimality   
+       0              1          2.078e-02                                    2.569e-02   
+       1              2          5.755e-03      1.502e-02      6.248e+00      1.499e-02   
+       2              3          1.892e-04      5.566e-03      5.312e+00      3.946e-03   
+       3              5          3.326e-05      1.559e-04      3.168e+00      2.254e-03   
+       4              7          2.783e-06      3.048e-05      1.293e+00      7.953e-04   
+       5              9          1.321e-06      1.462e-06      5.466e-01      2.020e-04   
+       6             11          1.219e-06      1.023e-07      2.802e-01      8.665e-05   
+       7             15          1.199e-06      2.028e-08      2.275e-01      2.273e-05   
+       8             17          1.197e-06      1.706e-09      1.387e-01      4.081e-06   
+       9             19          1.197e-06      1.542e-10      7.434e-02      1.609e-06   
+      10             20          1.197e-06      4.097e-11      2.036e-02      2.719e-07   
+      11             21          1.197e-06      5.088e-11      2.651e-02      1.645e-07   
+      12             22          1.197e-06      4.516e-11      4.150e-02      2.631e-06   
+      13             24          1.196e-06      3.580e-11      6.386e-02      1.395e-06   
+      14             25          1.196e-06      1.167e-11      5.419e-02      9.193e-07   
+      15             26          1.196e-06      8.742e-12      5.598e-02      1.214e-06   
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 1.196e-06
+         Total delta_x: 6.829e+00
+         Iterations: 15
+         Function evaluations: 26
+         Jacobian evaluations: 16
+Timer: Solution time = 13.8 min
+Timer: Avg time per step = 51.7 sec
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      2.078e-02  -->   1.196e-06, 
+Maximum absolute Force error:                                3.025e+05  -->   5.368e+03 (N)
+Minimum absolute Force error:                                1.927e-03  -->   2.866e-03 (N)
+Average absolute Force error:                                1.650e+04  -->   1.355e+02 (N)
+Maximum absolute Force error:                                3.285e-02  -->   5.829e-04 (normalized)
+Minimum absolute Force error:                                2.092e-10  -->   3.113e-10 (normalized)
+Average absolute Force error:                                1.792e-03  -->   1.471e-05 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed current profile error:                                 0.000e+00  -->   0.000e+00 (A)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+stage pressure x0 done: 15 iterations
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed current
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+ObjectiveFunction deriv_mode : blocked
+lcfs R jac_chunk_size: None
+lcfs Z jac_chunk_size: None
+fixed Psi jac_chunk_size: None
+fixed pressure jac_chunk_size: None
+fixed current jac_chunk_size: None
+fixed sheet current jac_chunk_size: None
+self_consistency R jac_chunk_size: None
+self_consistency Z jac_chunk_size: None
+lambda gauge jac_chunk_size: None
+axis R self consistency jac_chunk_size: None
+axis Z self consistency jac_chunk_size: None
+Timer: Objective build = 174 ms
+Timer: LinearConstraintProjection build = 9.78 sec
+Number of parameters: 9078
+Number of objectives: 35450
+Timer: Initializing the optimization = 9.98 sec
+
+Starting optimization
+Using method: lsq-exact
+   Iteration     Total nfev        Cost      Cost reduction    Step norm     Optimality   
+       0              1          1.931e-02                                    1.924e-02   
+       1              2          1.015e-02      9.161e-03      7.176e+00      4.765e-02   
+       2              3          2.698e-04      9.877e-03      4.260e+00      5.679e-03   
+       3              5          1.866e-05      2.511e-04      2.185e+00      1.496e-03   
+       4              7          2.039e-06      1.662e-05      9.178e-01      2.250e-04   
+       5              9          1.410e-06      6.285e-07      3.448e-01      8.419e-05   
+       6             11          1.370e-06      4.005e-08      1.467e-01      1.917e-05   
+       7             13          1.367e-06      2.972e-09      9.746e-02      5.159e-06   
+       8             15          1.367e-06      5.937e-10      5.929e-02      3.827e-06   
+       9             16          1.366e-06      7.738e-10      7.879e-02      5.117e-06   
+      10             18          1.365e-06      5.418e-10      4.947e-02      2.813e-06   
+      11             19          1.365e-06      7.318e-10      7.158e-02      4.947e-06   
+      12             21          1.364e-06      5.159e-10      4.336e-02      2.059e-06   
+      13             22          1.363e-06      6.960e-10      6.693e-02      4.815e-06   
+      14             24          1.363e-06      4.965e-10      3.932e-02      1.525e-06   
+      15             25          1.362e-06      6.643e-10      6.400e-02      4.706e-06   
+      16             27          1.362e-06      4.794e-10      3.667e-02      1.143e-06   
+      17             28          1.361e-06      6.354e-10      6.223e-02      4.611e-06   
+      18             30          1.361e-06      4.637e-10      3.499e-02      1.104e-06   
+      19             31          1.360e-06      6.084e-10      6.122e-02      4.526e-06   
+      20             33          1.360e-06      4.488e-10      3.400e-02      1.086e-06   
+      21             34          1.359e-06      5.827e-10      6.069e-02      4.448e-06   
+      22             36          1.359e-06      4.344e-10      3.350e-02      1.069e-06   
+      23             37          1.358e-06      5.582e-10      6.044e-02      4.376e-06   
+      24             39          1.358e-06      4.205e-10      3.331e-02      1.055e-06   
+      25             40          1.357e-06      5.345e-10      6.033e-02      4.307e-06   
+      26             42          1.357e-06      4.069e-10      3.332e-02      1.043e-06   
+      27             43          1.356e-06      5.117e-10      6.027e-02      4.245e-06   
+      28             45          1.356e-06      3.933e-10      3.344e-02      1.032e-06   
+      29             46          1.355e-06      4.895e-10      6.021e-02      4.197e-06   
+      30             48          1.355e-06      3.799e-10      3.360e-02      1.020e-06   
+      31             49          1.354e-06      4.681e-10      6.009e-02      4.149e-06   
+      32             51          1.354e-06      3.664e-10      3.375e-02      1.009e-06   
+      33             52          1.354e-06      4.472e-10      5.988e-02      4.099e-06   
+      34             54          1.353e-06      3.529e-10      3.387e-02      9.981e-07   
+      35             55          1.353e-06      4.271e-10      5.958e-02      4.047e-06   
+      36             57          1.352e-06      3.394e-10      3.395e-02      9.852e-07   
+      37             58          1.352e-06      4.076e-10      5.916e-02      3.992e-06   
+      38             60          1.352e-06      3.259e-10      3.397e-02      9.697e-07   
+      39             61          1.351e-06      3.887e-10      5.863e-02      3.933e-06   
+      40             63          1.351e-06      3.124e-10      3.393e-02      9.519e-07   
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 1.351e-06
+         Total delta_x: 7.034e+00
+         Iterations: 40
+         Function evaluations: 63
+         Jacobian evaluations: 41
+Timer: Solution time = 31.7 min
+Timer: Avg time per step = 46.4 sec
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      1.931e-02  -->   1.351e-06, 
+Maximum absolute Force error:                                1.946e+05  -->   5.712e+03 (N)
+Minimum absolute Force error:                                2.866e-03  -->   3.219e-03 (N)
+Average absolute Force error:                                1.569e+04  -->   1.382e+02 (N)
+Maximum absolute Force error:                                2.114e-02  -->   6.203e-04 (normalized)
+Minimum absolute Force error:                                3.113e-10  -->   3.495e-10 (normalized)
+Average absolute Force error:                                1.704e-03  -->   1.501e-05 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed current profile error:                                 0.000e+00  -->   0.000e+00 (A)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+stage pressure x1 done: 40 iterations
+{"label": "p3_L16_cut0.5_nq3", "F_norm": 0.002066731909766816, "dR_max": 0.004742340631625597, "dZ_max": 0.004696116382594873, "daxis_R": 0.0005923630195825424, "free_profile": "iota", "dprofile_max_rel": 0.01230775954575045, "basis": "bspline", "L": 16, "nq": 3, "degree": 3, "axis_power": "full", "cut": 0.5, "first": 1.0, "tr": "banded", "modes": 3179, "grid_nodes": 17725, "solve_time_s": 2757.511530160904, "iterations": 55, "pstages": "0,1", "init": "stock", "message": "Maximum number of iterations has been exceeded."}

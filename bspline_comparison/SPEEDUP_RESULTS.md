@@ -186,3 +186,18 @@ parts: Jacobian 654 s (76 calls, 8.6 s each), normal equations 377 s, Cholesky 2
 ran in its own process from the saved stage 1 result (running both stages in one
 process keeps the first stage's objects alive through jit caches; the script now
 clears them).
+
+## Fewer iterations: 40 instead of 75 at full pressure
+
+| basis | stage 1 (25 its) | stage 2 (40 its) | total | force error |
+|---|---|---|---|---|
+| Zernike L=24 | 448 s | 728 s | 1175 s | 1.747e-3 |
+| spline degree 5, 16 intervals, 3 points per interval | 592 s | 900 s | 1492 s | 1.756e-3 |
+
+Both bases lose under 1 percent of force error by stopping at 40 (Zernike 1.736e-3 ->
+1.747e-3, spline 1.738e-3 -> 1.756e-3), so most of the second stage is spent on the
+last percent. Timing noise on this machine is about 15 percent: the same Zernike
+stage 1 took 515 s in the first run and 448 s here, and its stage 2 iterations took
+23.8 s each in the first run against 18.2 s here. Within that noise the spline and
+Zernike L=24 cost about the same per iteration and reach the same force error in the
+same number of iterations.

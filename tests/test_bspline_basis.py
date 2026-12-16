@@ -371,6 +371,10 @@ def test_bspline_factored_jacobian():
     x = lcp.recover(lcp.x(eq) + 1e-2 * rng.normal(size=lcp._dim_x_reduced))
     data = np.asarray(fj(x))
     ref = np.asarray(obj.jvp_scaled_error(lcp._compressed_tangents.T, x)).T
+    from desc.backend import jnp
+    from desc.optimize._bspline_structure import CompressedJacobian
+
+    ref = np.asarray(CompressedJacobian(lcp._structure, jnp.asarray(ref)).data)
     np.testing.assert_allclose(data, ref, atol=1e-11 * np.abs(ref).max())
 
 
@@ -384,9 +388,7 @@ def test_spline_grid_mres_covers_kept_modes():
     )
     rho = np.linspace(0.02, 1, 40)
     mres = spline_grid_mres(basis, rho, 12)
-    knots = np.asarray(basis.knots)
     for i, r in enumerate(rho):
-        e = min(np.searchsorted(knots, r, side="right") - 1, basis.L - 1)
         vals = np.asarray(
             basis.radial(np.array([r]), basis.modes[:, 0], basis.modes[:, 1])
         )

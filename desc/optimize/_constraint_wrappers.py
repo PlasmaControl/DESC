@@ -456,7 +456,7 @@ class LinearConstraintProjection(ObjectiveFunction):
         x = self.recover(x_reduced)
         factored = getattr(self, "_factored", None) if constants is None else None
         if factored is not None:
-            J = CompressedJacobian(self._structure, factored(x))
+            J = CompressedJacobian(self._structure, factored(x), local=True)
         else:
             df = self._objective.jvp_scaled_error(
                 self._compressed_tangents.T, x, constants
@@ -466,21 +466,31 @@ class LinearConstraintProjection(ObjectiveFunction):
             # one time check of the assumed sparsity against a plain JVP
             self._compressed_checked = True
             v = np.random.default_rng(0).normal(size=self._dim_x_reduced)
-            dx = self._feasible_tangents @ v
             if factored is not None:
                 # compare with Richardson extrapolated central differences of the
                 # residual: compiling a plain JVP of the full objective can take
-                # more memory than the whole solve for high degree splines
+                # more memory than the whole solve for high degree splines. The
+                # residual can be strongly nonlinear in a random direction, so try
+                # a few small steps and keep the closest
                 tol = 1e-6
                 f = lambda t: self.compute_scaled_error(x_reduced + t * v, constants)
-                h = 1e-5 * (np.linalg.norm(x_reduced) + 1) / np.linalg.norm(v)
-                d1 = (f(h) - f(-h)) / (2 * h)
-                d2 = (f(h / 2) - f(-h / 2)) / h
-                ref = (4 * d2 - d1) / 3
+                Jv = J @ v
+                err = np.inf
+                for r in (1e-6, 1e-7, 1e-5):
+                    h = r * (np.linalg.norm(x_reduced) + 1) / np.linalg.norm(v)
+                    d1 = (f(h) - f(-h)) / (2 * h)
+                    d2 = (f(h / 2) - f(-h / 2)) / h
+                    ref = (4 * d2 - d1) / 3
+                    err = min(
+                        err, float(jnp.max(jnp.abs(Jv - ref)) / jnp.max(jnp.abs(ref)))
+                    )
+                    if err < tol:
+                        break
             else:
                 tol = 1e-8
+                dx = self._feasible_tangents @ v
                 ref = self._objective.jvp_scaled_error(dx, x, constants)
-            err = jnp.max(jnp.abs(J @ v - ref)) / jnp.max(jnp.abs(ref))
+                err = jnp.max(jnp.abs(J @ v - ref)) / jnp.max(jnp.abs(ref))
             if factored is not None and not err < tol:
                 warnings.warn(
                     "Factored B-spline Jacobian disagrees with differences of the "

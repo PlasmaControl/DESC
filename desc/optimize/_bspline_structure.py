@@ -428,6 +428,7 @@ def _ops(st):  # noqa: C901
 
     ops = dict(
         local=local,
+        local_index=(loc_idx, rmax, amax),
         matvec=matvec,
         rmatvec=rmatvec,
         column_norms=column_norms,

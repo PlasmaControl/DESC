@@ -217,6 +217,9 @@ class FactoredJacobian:
         self._ze_idx = jnp.asarray(ze_idx)
         self._inv_count = jnp.asarray(1.0 / counts[surf_idx])
         self._Tc_mixed = jnp.asarray(Tc[:, self.mixed_cols])
+        from ._bspline_structure import _ops
+
+        self._local_index = _ops(structure)["local_index"]
         self._build_fun()
 
     def _build_fun(self):  # noqa: C901
@@ -231,6 +234,10 @@ class FactoredJacobian:
             dict(keys=g["keys"], ders=g["ders"], nc=g["cols"].size) for g in self.groups
         ]
         order = np.argsort(np.concatenate([self.factored_cols, self.mixed_cols]))
+        # gather straight into the per-interval layout of CompressedJacobian, so
+        # the (rows, colors) array is not copied into column order first
+        loc_idx, rmax, amax = self._local_index
+        loc_idx = [(rows, order[act]) for rows, act in loc_idx]
         has_mixed = self.mixed_cols.size > 0
         # tables are passed as arguments, so that XLA does not constant fold the
         # (nodes, colors) products of the basis factors at compile time
@@ -352,12 +359,20 @@ class FactoredJacobian:
             if has_mixed:
                 blocks.append(objective.jvp_scaled_error(tables["Tc_mixed"].T, x).T)
             data = jnp.concatenate(blocks, axis=1)
-            return data[:, order]
+            out = []
+            for rows, cols in loc_idx:
+                Xe = data[rows[:, None], cols[None, :]]
+                out.append(jnp.pad(Xe, ((0, rmax - rows.size), (0, amax - cols.size))))
+            return jnp.stack(out)
 
         self._fun = jit(fun)
 
     def __call__(self, x):
-        """Compressed Jacobian data of the scaled error, shape(dim_f, num_colors)."""
+        """Compressed Jacobian data of the scaled error, per-interval layout.
+
+        Shape (num intervals, rows, active colors), as ``CompressedJacobian`` with
+        ``local=True``.
+        """
         return self._fun(x, self._obj._constants, self._tables)
 
 

@@ -1,0 +1,26 @@
+[
+ {
+  "label": "p3_L16_cut1",
+  "F_norm": 0.014280293278958156,
+  "dR_max": 0.020325566552566787,
+  "dZ_max": 0.024457388895277654,
+  "daxis_R": 0.0011607736786867218,
+  "free_profile": "iota",
+  "dprofile_max_rel": 0.03862866931259403,
+  "basis": "bspline",
+  "L": 16,
+  "nq": 2,
+  "degree": 3,
+  "axis_power": "full",
+  "cut": 1.0,
+  "first": 1.0,
+  "tr": "banded",
+  "modes": 2278,
+  "grid_nodes": 8450,
+  "solve_time_s": 3124.1521666049957,
+  "iterations": 125,
+  "pstages": "0,1",
+  "init": "stock",
+  "message": "Maximum number of iterations has been exceeded."
+ }
+]

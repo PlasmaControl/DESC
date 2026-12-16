@@ -443,6 +443,37 @@ def with_lambda_resolution(eq, M_lambda):
 
 
 @pytest.mark.unit
+def test_distance_jacobian():
+    """Test the Jacobian of the boundary distance against finite differences.
+
+    Along random directions v in the equilibrium's degrees of freedom, J v must match
+    the central difference (f(x + h v) - f(x - h v)) / 2h. The separatrix is a different
+    ridge surface, so the distances are not zero.
+    """
+    eq = RidgeEquilibrium(ridge_surface(), iota=PowerSeriesProfile([-0.5, 0, -0.5]))
+    fields = SeparatrixDistanceFields(ridge_surface(seed=3), n_planes=3, n_alpha=400)
+    obj = ObjectiveFunction(BoundaryDistance(eq, fields))
+    obj.build(verbose=0)
+    x = obj.x(eq)
+    f0 = np.asarray(obj.compute_scaled_error(x))
+    J = np.asarray(obj.jac_scaled_error(x))
+    assert np.max(np.abs(f0)) > 1e-4
+    assert J.shape == (f0.size, x.size)
+    rng = np.random.default_rng(5)
+    h = 1e-6  # the difference error goes as h^2: ~1e-7 of max|J v| here
+    for _ in range(3):
+        v = rng.standard_normal(x.size)
+        v /= np.linalg.norm(v)
+        fd = (
+            np.asarray(obj.compute_scaled_error(x + h * v))
+            - np.asarray(obj.compute_scaled_error(x - h * v))
+        ) / (2 * h)
+        Jv = J @ v
+        assert np.max(np.abs(Jv)) > 1e-3
+        np.testing.assert_allclose(Jv, fd, rtol=0, atol=5e-6 * np.max(np.abs(Jv)))
+
+
+@pytest.mark.unit
 def test_ridge_subtraction_xline(eq):
     """Test that on ρ = 1 the tied part minus E is constant along every X-line."""
     ridge = RidgeSubtraction(eq)

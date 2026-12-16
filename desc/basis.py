@@ -1401,19 +1401,45 @@ class BSplineDoubleFourierBasis(_Basis):
         ``0`` (default) imposes everything through the splines, so modes with
         |m| > degree vanish on the first interval. ``'full'`` uses k = |m| for
         every mode, so no mode has such a dead zone.
+    radial_cut : float
+        Drop, for each poloidal mode m, the radial functions whose support ends at
+        or inside rho = radial_cut * |m| / M, so high-m modes (which behave like
+        rho^|m| and are tiny near the axis) get fewer radial functions, as in
+        Zernike. The function that sets the boundary value is always kept.
+        Default 0 (keep all). Pair with a collocation grid whose poloidal resolution
+        falls off toward the axis in the same way (see ``SplineConcentricGrid``).
 
     """
 
-    _io_attrs_ = _Basis._io_attrs_ + ["_degree", "_knots", "_axis_power"]
+    _io_attrs_ = _Basis._io_attrs_ + [
+        "_degree",
+        "_knots",
+        "_axis_power",
+        "_radial_cut",
+    ]
     # tells Transform that the (l=0, m=0) radial function is not the constant 1
     _radial_l0m0_not_one = True
-    _static_attrs = _Basis._static_attrs + ["_degree", "_axis_power"]
+    _static_attrs = _Basis._static_attrs + [
+        "_degree",
+        "_axis_power",
+        "_radial_cut",
+        "_drop",
+    ]
 
     _fft_poloidal = True
     _fft_toroidal = True
 
     def __init__(
-        self, L, M, N, NFP=1, sym=False, degree=5, knots=None, axis_power=0
+        self,
+        L,
+        M,
+        N,
+        NFP=1,
+        sym=False,
+        degree=5,
+        knots=None,
+        axis_power=0,
+        radial_cut=0.0,
     ):
         self._L = check_posint(L, "L", False)
         self._M = check_nonnegint(M, "M", False)
@@ -1431,6 +1457,8 @@ class BSplineDoubleFourierBasis(_Basis):
         self._axis_power = (
             int(self._M) if axis_power == "full" else check_nonnegint(axis_power)
         )
+        self._radial_cut = float(radial_cut)
+        assert self._radial_cut >= 0, "radial_cut must be nonnegative"
         self._set_up_radial()
         self._modes = self._get_modes(L=self.L, M=self.M, N=self.N)
         super().__init__()
@@ -1440,6 +1468,7 @@ class BSplineDoubleFourierBasis(_Basis):
             self._axis_power = 0
         self._axis_power = int(self._axis_power)
         self._degree = int(self._degree)
+        self._radial_cut = float(getattr(self, "_radial_cut", 0.0))
         self._knots = np.asarray(self._knots, dtype=float)
         self._set_up_radial()
         super()._set_up()
@@ -1487,7 +1516,17 @@ class BSplineDoubleFourierBasis(_Basis):
             num_radial[m] = nfree + nrest
         self._C = C
         self._num_radial = num_radial
-
+        # number of leading radial functions dropped for each |m| (radial_cut)
+        drop = np.zeros(self._M + 1, dtype=int)
+        cut = getattr(self, "_radial_cut", 0.0)
+        if cut > 0 and self._M > 0:
+            for m in range(1, self._M + 1):
+                nr = int(self._num_radial_full(m))
+                _, last = self._radial_support_full(np.arange(nr), np.full(nr, m))
+                end = brk[last + 1]
+                n = int(np.sum(end <= cut * m / self._M + 1e-12))
+                drop[m] = min(n, nr - 1)
+        self._drop = tuple(int(d) for d in drop)
     @property
     def degree(self):
         """int: Polynomial degree of the radial B-splines."""
@@ -1509,12 +1548,36 @@ class BSplineDoubleFourierBasis(_Basis):
         k = np.minimum(m, self._axis_power)
         return k, np.minimum(m - k, self._degree + 1)
 
+    @property
+    def radial_cut(self):
+        """float: Radial cut factor for the inner functions of high-m modes."""
+        return self._radial_cut
+
+    def _num_radial_full(self, m):
+        return self._num_radial[self._split_m(m)[1]]
+
+    def _shift_l(self, l, m):
+        """Index of each function among the radial functions before dropping."""
+        drop = getattr(self, "_drop", None)
+        if drop is None:
+            return l
+        return l + np.asarray(drop, dtype=int)[np.abs(np.asarray(m, dtype=int))]
+
     def num_radial(self, m):
         """Number of radial basis functions for poloidal mode number m."""
-        return self._num_radial[self._split_m(m)[1]]
+        n = self._num_radial_full(m)
+        drop = getattr(self, "_drop", None)
+        if drop is None:
+            return n
+        return n - np.asarray(drop, dtype=int)[np.abs(np.asarray(m, dtype=int))]
 
     def radial_support(self, l, m):
         """First and last (inclusive) radial interval where each function is nonzero."""
+        l = np.atleast_1d(l).astype(int)
+        m = np.atleast_1d(m).astype(int)
+        return self._radial_support_full(self._shift_l(l, m), m)
+
+    def _radial_support_full(self, l, m):
         p = self._degree
         l = np.atleast_1d(l).astype(int)
         mc = self._split_m(np.atleast_1d(m).astype(int))[1]
@@ -1554,6 +1617,7 @@ class BSplineDoubleFourierBasis(_Basis):
         r = jnp.atleast_1d(jnp.asarray(r, dtype=float))
         l = np.atleast_1d(l).astype(int)
         m = np.atleast_1d(m).astype(int)
+        l = self._shift_l(l, m)
         k, mc = self._split_m(m)
         W = jnp.asarray(self._C[mc, :, l].T)  # (nb, J)
         brk = jnp.asarray(self._knots)
@@ -1676,6 +1740,7 @@ class BSplineDoubleFourierBasis(_Basis):
                 self._degree,
                 self._axis_power,
                 self._knots.tobytes(),
+                self._radial_cut,
             )
         )
 
@@ -1685,6 +1750,7 @@ class BSplineDoubleFourierBasis(_Basis):
             super().__eq__(other)
             and self.degree == other.degree
             and self.axis_power == other.axis_power
+            and self.radial_cut == other.radial_cut
             and np.array_equal(self.knots, other.knots)
         )
 

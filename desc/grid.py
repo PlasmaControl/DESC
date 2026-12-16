@@ -14,6 +14,7 @@ __all__ = [
     "LinearGrid",
     "QuadratureGrid",
     "ConcentricGrid",
+    "SplineConcentricGrid",
     "find_least_rational_surfaces",
     "find_most_rational_surfaces",
 ]
@@ -1773,6 +1774,82 @@ class ConcentricGrid(_Grid):
                 self._inverse_zeta_idx,
             ) = self._find_unique_inverse_nodes()
             self._weights = self._scale_weights()
+
+
+class SplineConcentricGrid(ConcentricGrid):
+    """Concentric grid on given radial nodes, for B-spline radial bases.
+
+    Like ``ConcentricGrid``, but the radial nodes are given (for instance Gauss
+    points in each spline interval) and the number of poloidal nodes on a surface
+    falls off linearly toward the axis: surface rho carries the poloidal modes up to
+    ``ceil(M * min(1, rho / cut))``. This matches ``BSplineDoubleFourierBasis`` with
+    ``radial_cut=cut``, whose mode m has no radial functions inside rho = cut*m/M.
+
+    Parameters
+    ----------
+    rho : array-like
+        Radial nodes in (0, 1].
+    M : int
+        Poloidal grid resolution on the outer surfaces.
+    N : int
+        Toroidal grid resolution.
+    NFP : int
+        Number of field periods.
+    sym : bool
+        Poloidal up/down symmetry, as for ``ConcentricGrid``.
+    cut : float
+        Radius, as a fraction of 1, inside which the poloidal resolution falls off.
+    m_min : int
+        Smallest poloidal resolution on any surface.
+
+    """
+
+    def __init__(self, rho, M, N, NFP=1, sym=False, cut=1.0, m_min=2):
+        self._rho_in = np.sort(np.asarray(rho, dtype=float))
+        self._cut = float(cut)
+        self._m_min = int(m_min)
+        super().__init__(
+            L=2 * (self._rho_in.size - 1), M=M, N=N, NFP=NFP, sym=sym, axis=False
+        )
+
+    def _create_nodes(self, L, M, N, NFP=1, axis=False, node_pattern=None):
+        self._L = check_nonnegint(L, "L", False)
+        self._M = check_nonnegint(M, "M", False)
+        self._N = check_nonnegint(N, "N", False)
+        self._NFP = check_posint(NFP, "NFP", False)
+        self._period = (np.inf, 2 * np.pi, 2 * np.pi / self._NFP)
+        rho = self._rho_in
+        drho = _midpoint_spacing(rho, jnp=np)
+        r, t, dr, dt = [], [], [], []
+        for i, rr in enumerate(rho):
+            frac = min(1.0, rr / self._cut) if self._cut > 0 else 1.0
+            mres = max(min(self._m_min, M), int(np.ceil(M * frac - 1e-12)))
+            ntheta = 2 * mres + 1
+            if self.sym:
+                ntheta += 1
+            dtheta = 2 * np.pi / ntheta
+            theta = np.linspace(0, 2 * np.pi, ntheta, endpoint=False)
+            if self.sym:
+                theta = (theta + dtheta / 2) % (2 * np.pi)
+            r += [rr] * ntheta
+            t += list(theta)
+            dr += [drho[i]] * ntheta
+            dt += [dtheta] * ntheta
+        r, t, dr, dt = map(np.asarray, (r, t, dr, dt))
+        dimzern = r.size
+        z = np.linspace(0, 2 * np.pi / NFP, 2 * N + 1, endpoint=False)
+        dz = 2 * np.pi / z.size
+        r = np.tile(r, 2 * N + 1)
+        t = np.tile(t, 2 * N + 1)
+        z = np.tile(z[np.newaxis], (dimzern, 1)).flatten(order="F")
+        dr = np.tile(dr, 2 * N + 1)
+        dt = np.tile(dt, 2 * N + 1)
+        dz = np.ones_like(z) * dz
+        return np.column_stack([r, t, z]), np.column_stack([dr, dt, dz])
+
+    def change_resolution(self, L, M, N, NFP=None):
+        """Not supported: the radial nodes are given explicitly."""
+        raise NotImplementedError("SplineConcentricGrid has no change_resolution")
 
 
 def _round(x, tol):

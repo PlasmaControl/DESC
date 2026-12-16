@@ -282,3 +282,64 @@ def test_bspline_structured_jacobian_and_banded_solve():
         eq.solve(maxiter=30, verbose=0, options={"tr_method": tr})
         f = eq.compute(names, grid=grid)
         assert f["<|F|>_vol"] / f["<|grad(|B|^2)|/2mu0>_vol"] < 1e-4
+
+
+@pytest.mark.unit
+def test_bspline_radial_cut():
+    """radial_cut drops the inner functions of high m and keeps the others as is."""
+    full = BSplineDoubleFourierBasis(L=16, M=12, N=0, degree=3, axis_power="full")
+    cut = BSplineDoubleFourierBasis(
+        L=16, M=12, N=0, degree=3, axis_power="full", radial_cut=1.0
+    )
+    r = np.linspace(0, 1, 41)
+    assert cut.num_radial(0) == full.num_radial(0)
+    assert cut.num_radial(12) == 1  # only the function that sets the boundary value
+    for m in [3, 8, 12]:
+        drop = int(full.num_radial(m) - cut.num_radial(m))
+        assert drop > 0
+        lc = np.arange(int(cut.num_radial(m)))
+        np.testing.assert_allclose(
+            cut.radial(r, lc, np.full_like(lc, m)),
+            full.radial(r, lc + drop, np.full_like(lc, m)),
+        )
+        # every function left reaches beyond rho = m / M (m = M keeps the boundary one)
+        _, last = cut.radial_support(lc, np.full_like(lc, m))
+        assert cut.knots[last.min() + 1] > m / 12 or m == 12
+
+
+@pytest.mark.unit
+def test_spline_concentric_grid():
+    """Poloidal nodes fall off linearly inside the cut radius."""
+    from desc.grid import SplineConcentricGrid
+
+    rho = np.array([0.1, 0.5, 0.9])
+    grid = SplineConcentricGrid(rho, M=10, N=2, NFP=3, cut=1.0)
+    ntheta = [np.sum(grid.nodes[:, 0] == r) // 5 for r in rho]
+    assert ntheta == [2 * 2 + 1, 2 * 5 + 1, 2 * 9 + 1]
+    assert grid.num_zeta == 5
+    np.testing.assert_allclose(grid.weights.sum(), 4 * np.pi**2)
+
+
+@pytest.mark.unit
+def test_block_svd_inv_null():
+    """Block factorization gives the same projector, with null vectors kept local."""
+    from desc.objectives.utils import _block_svd_inv_null
+    from desc.utils import svd_inv_null
+
+    rng = np.random.default_rng(1)
+    A = np.zeros((4, 9))
+    A[0, [0, 1, 2]] = rng.normal(size=3)
+    A[1, [1, 2]] = rng.normal(size=2)
+    A[2, [5, 6]] = rng.normal(size=2)
+    A[3, [5, 6]] = 2 * A[2, [5, 6]]  # degenerate row
+    Ainv, Z = _block_svd_inv_null(A)
+    Ainv0, Z0 = svd_inv_null(A)
+    np.testing.assert_allclose(Ainv, Ainv0, atol=1e-12)
+    np.testing.assert_allclose(A @ Z, 0, atol=1e-12)
+    assert Z.shape == Z0.shape
+    np.testing.assert_allclose(Z @ Z.T, Z0 @ Z0.T, atol=1e-12)
+    # every null vector stays inside one coupled group of columns
+    groups = [{0, 1, 2}, {3}, {4}, {5, 6}, {7}, {8}]
+    for z in Z.T:
+        cols = set(np.nonzero(np.abs(z) > 1e-12)[0])
+        assert any(cols <= g for g in groups)

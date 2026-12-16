@@ -18,23 +18,23 @@ def T(f, *a, n=3):
     for _ in range(n): r=jax.block_until_ready(f(*a))
     return r,(time.time()-t)/n
 J=lcp.jac_scaled_error_compressed(x); J.block_until_ready()
-print("local shape", J.data.shape, "blocks", st.num_blocks, st.block_size, flush=True)
+print("local shape", J.data.shape, "blocks", st.num_blocks, st.block_size, "sizes", list(st.block_sizes), "dim_f", J.shape[0], "vars", st.num_vars, "colors", st.num_colors, "span", st.span, flush=True)
+import numpy as _np
+print("rows per interval", [r.size for r in st.elem_rows], "active per interval", list((_np.asarray(st.colmap)>=0).sum(1)), flush=True)
 d=1/np.maximum(np.asarray(J.column_norms()),1e-300)
 Jh=J.scale_columns(jnp.asarray(d))
 f=jnp.asarray(lcp.compute_scaled_error(x))
 v=jnp.asarray(np.random.default_rng(0).normal(size=st.num_vars))
 _,t=T(Jh.matvec,v); print("matvec",t)
 _,t=T(Jh.rmatvec,f); print("rmatvec",t)
-(D,E),t=T(Jh.normal_blocks,n=2); print("normal_blocks",t, flush=True)
-real=jnp.asarray(np.arange(st.block_size)[None,:]<st.block_sizes[:,None])
+t0=time.time(); A=jax.block_until_ready(Jh.normal_blocks()); print("normal_blocks first (compile)", time.time()-t0, flush=True)
+A,t=T(Jh.normal_blocks,n=2); print("normal_blocks",t, flush=True)
 g=Jh.rmatvec(f)
-diag_max=float(jnp.max(jnp.where(real,jnp.diagonal(D,axis1=1,axis2=2),0)))
-delta=4*st.num_vars*np.finfo(float).eps*diag_max
-print("diag_max",diag_max,"delta",delta)
+t0=time.time(); fac=jax.block_until_ready(_block_cholesky(A,1e-8)); print("chol first (compile)", time.time()-t0, flush=True)
+fac,t=T(_block_cholesky,A,1e-8,n=2); print("chol",t, flush=True)
 pcg=_pcg(st)
-for a0 in [1e-8*diag_max, 1e-5*diag_max, 1e-3*diag_max]:
-    (Ld,Lo),t=T(_block_cholesky,D,E,jnp.where(real,a0,0.0),n=1); print(f"chol a0={a0:.2e}",t, flush=True)
-    for ratio in [1,2,4,10,1/2,1/4,1/10]:
-        a=a0*ratio
-        t0=time.time(); pp,k,res=jax.block_until_ready(pcg(Jh.data,Ld,Lo,g,a,1e-10,200)); dt=time.time()-t0
-        print(f"  alpha/a0={ratio:g} iters={int(k)} res={float(res):.1e} t={dt:.2f} |p|={float(jnp.linalg.norm(pp)):.4e}", flush=True)
+for a in [1e-8,1e-4]:
+    fac=_block_cholesky(A,a)
+    t0=time.time(); pp,k,res=jax.block_until_ready(pcg(Jh.data,fac,g,a,1e-10,200)); print(f"pcg a={a} iters {int(k)} res {float(res):.1e} t {time.time()-t0:.2f}")
+    for r in [2,10]:
+        t0=time.time(); pp,k,res=jax.block_until_ready(pcg(Jh.data,fac,g,a*r,1e-10,200)); print(f"   stale x{r} iters {int(k)} res {float(res):.1e} t {time.time()-t0:.2f}")

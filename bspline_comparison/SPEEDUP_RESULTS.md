@@ -53,3 +53,47 @@ Timed solve, stage 0 only (zero pressure, 10 iterations, from the stored solutio
 function evaluations (19), final cost 1.4277e-6 vs 1.4286e-6. Factorizations 75 -> 27,
 trust-region step 243 s -> 86 s. Per iteration now: Jacobian 2.5 s, normal blocks 3.6 s,
 trust-region step 8.6 s.
+
+## 3. Block banded normal equations with one interval per block
+
+Blocks are now the variables whose support starts in one interval (exact sizes, no
+padding), and J.T@J is block banded with `span - 1` blocks below the diagonal (was
+block tridiagonal with `span - 1` intervals per block, padded to the largest block).
+Only the blocks on and below the diagonal are formed. The band Cholesky is unrolled
+over blocks with separate arrays.
+
+- Degree 3, 16 intervals: normal equations 3.6 s -> 1.5 s, factorization 1.55 s ->
+  0.88 s.
+- Timed stage 0 (10 iterations): 171 s -> 138 s, same iterates (19 function
+  evaluations, final cost 1.42767e-6). Zernike L=24 on the same 10 iterations: 229 s,
+  15 function evaluations, but force error 1.6e-3 against 1.46e-2 for this spline.
+
+## Tried and dropped: reusing a factorization from an earlier Jacobian
+
+Using the last factorization (from the previous accepted iterate) as the CG
+preconditioner for the new Jacobian. The new Jacobian differs too much: CG did not
+converge in 300 iterations at small shifts (`speedup/lagtest.py`), and the timed
+stage got slower (171 s -> 205 s). Patch kept in `speedup/lagged_factorization.patch`.
+
+## Accuracy: the spline layout matters more than the per-iteration cost
+
+Fit of the stored NCSX L=24 solution into each basis (`experiments.py ... fitonly=1`,
+cut 0.5, volume force error of the fit; the stored solution itself is 1.73e-3, which is
+the floor of this test):
+
+| degree / intervals | modes | fit force error |
+|---|---|---|
+| 3 / 16 | 3179 | 3.77e-2 |
+| 3 / 24 | 4407 | 1.67e-2 |
+| 3 / 32 | 5720 | 3.02e-2 |
+| 5 / 12 | 2931 | 6.57e-3 |
+| 5 / 16 | 3579 | 2.72e-3 |
+| 5 / 24 | 4824 | 1.91e-3 |
+| 7 / 8 | 2343 | 5.81e-3 |
+| 7 / 12 | 3195 | 2.14e-3 |
+
+Degree 3 does not get there by adding intervals (the force needs second derivatives,
+and the fit gets noisier with small intervals). Degree 5 with 16 or more intervals, or
+degree 7 with 12, gets close to the floor. Degree 7 with 8 or 12 intervals is nearly
+dense (the support of every function covers most intervals), so it gets no help from
+the band structure.

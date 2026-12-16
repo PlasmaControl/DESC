@@ -115,22 +115,6 @@ def test_bspline_axis_power():
                 np.testing.assert_allclose(fd, an, atol=1e-6 * max(1, np.abs(an).max()))
 
 
-def _blocks_to_dense(st, D, E):
-    """Dense matrix from the block tridiagonal storage of BSplineStructure."""
-    D, E = np.asarray(D), np.asarray(E)
-    n = st.num_vars
-    B = np.zeros((n, n))
-    idx = [np.where(st.blk == k)[0] for k in range(st.num_blocks)]
-    for k in range(st.num_blocks):
-        lk = st.loc[idx[k]]
-        B[np.ix_(idx[k], idx[k])] = D[k][np.ix_(lk, lk)]
-        if k + 1 < st.num_blocks:
-            Ek = E[k][np.ix_(st.loc[idx[k + 1]], lk)]
-            B[np.ix_(idx[k + 1], idx[k])] = Ek
-            B[np.ix_(idx[k], idx[k + 1])] = Ek.T
-    return B
-
-
 @pytest.mark.unit
 def test_bspline_structured_jacobian_and_banded_solve():
     """Compressed Jacobian and block tridiagonal solve agree with dense versions."""
@@ -205,18 +189,17 @@ def test_bspline_structured_jacobian_and_banded_solve():
     J = Jc.todense()
     np.testing.assert_allclose(J, J0 * d, atol=1e-6 * np.abs(J).max())
 
-    # block tridiagonal normal equations equal the dense ones
-    D, E = Jc.normal_blocks()
+    # block banded normal equations equal the dense ones
+    A = Jc.normal_blocks()
     B = J.T @ J
-    np.testing.assert_allclose(_blocks_to_dense(st, D, E), B, atol=1e-12)
+    np.testing.assert_allclose(st.band_to_dense(A), B, atol=1e-12)
 
     # block Cholesky solve equals the dense solve
-    real = np.arange(st.block_size)[None, :] < st.block_sizes[:, None]
     alpha = 1e-3
-    Ld, Lo = _block_cholesky(D, E, jnp.where(real, alpha, 0.0))
-    assert not _block_chol_failed(Ld, jnp.asarray(real))
+    fac = _block_cholesky(A, alpha)
+    assert not _block_chol_failed(fac[0])
     b = rng.normal(size=st.num_vars)
-    xb = st.from_blocks(_block_solve(Ld, Lo, st.to_blocks(jnp.asarray(b))))
+    xb = st.from_blocks(_block_solve(fac, st.to_blocks(jnp.asarray(b))))
     xd = np.linalg.solve(B + alpha * np.eye(st.num_vars), b)
     np.testing.assert_allclose(xb, xd, atol=1e-9 * np.abs(xd).max())
 
@@ -225,7 +208,7 @@ def test_bspline_structured_jacobian_and_banded_solve():
     Q, R = np.linalg.qr(J)
     p_newton = np.linalg.lstsq(J, -f, rcond=None)[0]
     for radius in [1e-3, 1e-1]:
-        p, hit, _ = trust_region_step_block(jnp.asarray(f), Jc, D, E, radius, 1e-6)
+        p, hit, _ = trust_region_step_block(jnp.asarray(f), Jc, A, radius, 1e-6)
         pq, hitq, _ = trust_region_step_exact_qr(
             jnp.asarray(p_newton), jnp.asarray(Q.T @ f), jnp.asarray(R), radius
         )
@@ -234,7 +217,7 @@ def test_bspline_structured_jacobian_and_banded_solve():
     # unconstrained step: J.T@J is singular to working precision here, so the
     # step can differ from the min-norm one in the near null space, but it has
     # to solve the least squares problem as well
-    p, hit, alpha = trust_region_step_block(jnp.asarray(f), Jc, D, E, 1e10, 1e-6)
+    p, hit, alpha = trust_region_step_block(jnp.asarray(f), Jc, A, 1e10, 1e-6)
     assert not hit and alpha == 0
     r_block = np.linalg.norm(J @ np.asarray(p) + f)
     r_lstsq = np.linalg.norm(J @ p_newton + f)
@@ -249,11 +232,10 @@ def test_bspline_structured_jacobian_and_banded_solve():
     Js = CompressedJacobian(st, jnp.array(Jc.data), local=True).scale_columns(d0)
     Jd = Js.todense()
     assert np.all(Jd[:, j0] == 0)
-    Ds, Es = Js.normal_blocks()
-    Ld, _ = _block_cholesky(Ds, Es, jnp.where(real, 0.0, 0.0))
-    assert _block_chol_failed(Ld, jnp.asarray(real))
+    As = Js.normal_blocks()
+    assert _block_chol_failed(_block_cholesky(As, 0.0)[0])
     fs = f - Jd @ (0.1 * rng.normal(size=st.num_vars))  # consistent part plus f
-    p, hit, alpha = trust_region_step_block(jnp.asarray(fs), Js, Ds, Es, 1e10, 1e-6)
+    p, hit, alpha = trust_region_step_block(jnp.asarray(fs), Js, As, 1e10, 1e-6)
     p = np.asarray(p)
     assert np.all(np.isfinite(p)) and not hit
     assert abs(p[j0]) < 1e-8 * np.linalg.norm(p)
@@ -263,7 +245,7 @@ def test_bspline_structured_jacobian_and_banded_solve():
     # and with a trust region, the same step as QR
     Q, R = np.linalg.qr(Jd)
     for radius in [1e-3, 1e-1]:
-        p, hit, _ = trust_region_step_block(jnp.asarray(fs), Js, Ds, Es, radius, 1e-6)
+        p, hit, _ = trust_region_step_block(jnp.asarray(fs), Js, As, radius, 1e-6)
         pq, hitq, _ = trust_region_step_exact_qr(
             jnp.asarray(pl), jnp.asarray(Q.T @ fs), jnp.asarray(R), radius
         )

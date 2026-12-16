@@ -1,0 +1,194 @@
+diff --git a/desc/optimize/_bspline_structure.py b/desc/optimize/_bspline_structure.py
+index 20bd4c7..dee5396 100644
+--- a/desc/optimize/_bspline_structure.py
++++ b/desc/optimize/_bspline_structure.py
+@@ -15,6 +15,7 @@ unknowns and residuals are ordered radially. This module finds that structure fo
+ 
+ import functools
+ import heapq
++import time
+ import warnings
+ import weakref
+ 
+@@ -202,10 +203,14 @@ class BSplineStructure:
+ 
+     def compress(self, tangents):
+         """Sum the feasible directions of each group, shape(dim_x, num_colors)."""
++        import scipy.sparse
++
+         T = np.asarray(tangents)
+-        out = np.zeros((T.shape[0], self.num_colors))
+-        np.add.at(out.T, self.color, T.T)
+-        return out
++        n = T.shape[1]
++        S = scipy.sparse.csr_matrix(
++            (np.ones(n), (np.arange(n), self.color)), shape=(n, self.num_colors)
++        )
++        return np.asarray((S.T @ T.T).T)
+ 
+     def to_blocks(self, v):
+         """Vector over the variables -> padded blocks, shape(num_blocks, block_size)."""
+@@ -522,16 +527,16 @@ def _pcg(st):
+ def trust_region_step_block(
+     f,
+     J,
+-    D,
+-    E,
+-    trust_radius,
+-    initial_alpha,
++    D=None,
++    E=None,
++    trust_radius=None,
++    initial_alpha=1e-6,
+     rtol=0.01,
+     max_iter=10,
+     cg_tol=1e-10,
+     cg_maxiter=50,
+     reuse_ratio=10.0,
+-    reuse_maxiter=30,
++    reuse_maxiter=None,
+ ):
+     """Solve min_p ||J p + f||^2, ||p|| <= trust_radius, with J.T@J block tridiagonal.
+ 
+@@ -545,14 +550,22 @@ def trust_region_step_block(
+     exact factorization (``alpha >= delta``) the conjugate gradients are one or two
+     steps of iterative refinement.
+ 
++    Since the factorization is only a preconditioner, it does not have to be the one
++    of this ``J`` and ``alpha``: the last factorization computed for the same
++    structure is reused (also from an earlier Jacobian) when its shift is within a
++    factor ``reuse_ratio`` of the one wanted, and a new one is only computed when the
++    conjugate gradients with the old one do not converge within ``reuse_maxiter``
++    iterations. The normal equations ``D, E`` are then formed if they were not given.
++
+     Parameters
+     ----------
+     f : ndarray
+         Residuals.
+     J : CompressedJacobian
+         Jacobian.
+-    D, E : ndarray
+-        Block tridiagonal ``J.T@J`` from ``J.normal_blocks()``.
++    D, E : ndarray, optional
++        Block tridiagonal ``J.T@J`` from ``J.normal_blocks()``. Computed when needed
++        if not given.
+     trust_radius : float
+         Radius of the trust region.
+     initial_alpha : float
+@@ -569,9 +582,10 @@ def trust_region_step_block(
+     reuse_ratio : float
+         A factorization of ``J.T@J + s*I`` is reused as the preconditioner for a
+         shift within a factor ``reuse_ratio`` of ``s``.
+-    reuse_maxiter : int
++    reuse_maxiter : int, optional
+         Conjugate gradient iterations allowed with a reused factorization before a
+-        new one is computed.
++        new one is computed. Default: about half the iterations that cost as much as
++        a new factorization (measured), at least 20.
+ 
+     Returns
+     -------
+@@ -587,18 +601,28 @@ def trust_region_step_block(
+     n = st.num_vars
+     g = J.rmatvec(f)
+     real = jnp.asarray(np.arange(st.block_size)[None, :] < st.block_sizes[:, None])
+-    diag_max = jnp.max(jnp.where(real, jnp.diagonal(D, axis1=1, axis2=2), 0.0))
+-    delta = 4 * n * jnp.finfo(D.dtype).eps * diag_max
+-
+-    # Factorizations and the alpha=0 step are kept on J, so the steps after a
+-    # rejected one (same J, smaller radius) reuse them.
+-    cache = J.__dict__.setdefault("_tr_cache", {})
+-    if cache.get("blocks") is not D:
+-        cache.clear()
+-        cache["blocks"] = D
++    diag_max = jnp.max(J.column_norms() ** 2)  # largest diagonal entry of J.T@J
++    delta = 4 * n * jnp.finfo(g.dtype).eps * diag_max
+     pcg = _pcg(st)
++    # The alpha=0 step is kept on J, so the steps after a rejected one (same J,
++    # smaller radius) reuse it. The last factorization and the costs used to decide
++    # when to compute a new one are kept on the structure.
++    cache = J.__dict__.setdefault("_tr_cache", {})
++    lag = st.__dict__.setdefault("_tr_lag", {"t_factor": None, "t_iter": None})
++    blocks = {"D": D, "E": E}
++
++    def max_reuse():
++        if reuse_maxiter is not None:
++            return int(reuse_maxiter)
++        if lag["t_factor"] is None or not lag["t_iter"]:
++            return 20
++        return int(max(20, min(500, 0.5 * lag["t_factor"] / lag["t_iter"])))
+ 
+     def factor(shift):
++        t0 = time.perf_counter()
++        if blocks["D"] is None:
++            blocks["D"], blocks["E"] = J.normal_blocks()
++        D, E = blocks["D"], blocks["E"]
+         Ld, Lo = _block_cholesky(D, E, jnp.where(real, shift, 0.0))
+         for _ in range(3):
+             if not bool(_block_chol_failed(Ld, real)):
+@@ -606,26 +630,34 @@ def trust_region_step_block(
+             # can only happen through rounding errors in D, E
+             shift = 100 * shift
+             Ld, Lo = _block_cholesky(D, E, jnp.where(real, shift, 0.0))
+-        cache["factor"] = (float(shift), Ld, Lo)
++        Ld[-1].block_until_ready()
++        lag["t_factor"] = time.perf_counter() - t0
++        lag["factor"] = (float(shift), Ld, Lo, weakref.ref(J))
+         return Ld, Lo
+ 
++    def run_pcg(Ld, Lo, rhs, alpha, tol, maxiter):
++        t0 = time.perf_counter()
++        p, k, res = pcg(J.data, Ld, Lo, rhs, alpha, tol, maxiter)
++        k = int(k)  # waits for the result
++        if k > 0:
++            lag["t_iter"] = (time.perf_counter() - t0) / (k + 2)
++        return p, k, float(res)
++
+     def solve(alpha):
+         # The factorization is only a preconditioner, so it can use a shift of at
+         # least delta: B + alpha*I can be singular to working precision when alpha
+         # is below delta, and the conjugate gradients make up for the difference.
+-        # A factorization with a shift within a factor reuse_ratio of the one
+-        # wanted is reused as the preconditioner: the conjugate gradients then take
+-        # a few more iterations (each one a product with J and J.T and a solve
+-        # with the factor), which costs much less than a new factorization.
+         shift = float(jnp.maximum(alpha, delta))
+-        old = cache.get("factor")
++        old = lag.get("factor")
+         if old is not None and old[0] / reuse_ratio <= shift <= old[0] * reuse_ratio:
+-            _, Ld, Lo = old
+-            p, _, res = pcg(J.data, Ld, Lo, g, alpha, cg_tol, reuse_maxiter)
+-            if float(res) <= cg_tol:
+-                return p, Ld, Lo, True
++            _, Ld, Lo, Jf = old
++            same = Jf() is J
++            maxit = max_reuse() if same else max_reuse() + cg_maxiter
++            p, _, res = run_pcg(Ld, Lo, g, alpha, cg_tol, maxit)
++            if res <= cg_tol:
++                return p, Ld, Lo, not same or old[0] != shift
+         Ld, Lo = factor(shift)
+-        p, _, _ = pcg(J.data, Ld, Lo, g, alpha, cg_tol, cg_maxiter)
++        p, _, _ = run_pcg(Ld, Lo, g, alpha, cg_tol, cg_maxiter)
+         return p, Ld, Lo, False
+ 
+     if "newton" not in cache:
+@@ -638,7 +670,7 @@ def trust_region_step_block(
+     alpha_lower = 0.0
+     alpha = float(np.clip(initial_alpha, alpha_lower, alpha_upper))
+     for _ in range(max_iter):
+-        p, Ld, Lo, reused = solve(alpha)
++        p, Ld, Lo, inexact = solve(alpha)
+         p_norm = float(jnp.linalg.norm(p))
+         phi = p_norm - trust_radius
+         if phi < 0:
+@@ -648,8 +680,8 @@ def trust_region_step_block(
+         if abs(phi) <= rtol * trust_radius:
+             break
+         # ||q||^2 = p.T @ inv(J.T@J + alpha*I) @ p
+-        if reused:  # the factorization is not the one of this alpha: use CG
+-            q = pcg(J.data, Ld, Lo, -p, alpha, 1e-6, reuse_maxiter)[0]
++        if inexact:  # the factorization is not the one of this J and alpha: use CG
++            q = run_pcg(Ld, Lo, -p, alpha, 1e-6, max_reuse() + cg_maxiter)[0]
+         else:
+             q = st.from_blocks(_block_solve(Ld, Lo, st.to_blocks(p)))
+         q_norm2 = float(p @ q)

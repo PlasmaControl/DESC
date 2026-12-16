@@ -30,7 +30,12 @@ def pcg_w(st):
     return g
 bs._pcg=pcg_w
 ref=desc.examples.get(name)
-eq=Equilibrium(L=Ls, L_grid=nq*Ls, radial_basis="bspline", spline_degree=p, spline_axis_power="full", spline_radial_cut=cut,
+zern=opts.get("basis")=="zernike"
+if zern:
+  eq=Equilibrium(L=Ls, L_grid=nq, M=ref.M, N=ref.N, M_grid=ref.M_grid, N_grid=ref.N_grid, spectral_indexing=ref.spectral_indexing,
+    Psi=ref.Psi, NFP=ref.NFP, sym=ref.sym, surface=ref.surface.copy(), pressure=ref.pressure, iota=ref.iota, current=ref.current, ensure_nested=False)
+else:
+ eq=Equilibrium(L=Ls, L_grid=nq*Ls, radial_basis="bspline", spline_degree=p, spline_axis_power="full", spline_radial_cut=cut,
   Psi=ref.Psi, NFP=ref.NFP, sym=ref.sym, M=ref.M, N=ref.N, M_grid=ref.M_grid, N_grid=ref.N_grid, surface=ref.surface.copy(),
   pressure=ref.pressure, iota=ref.iota, current=ref.current, ensure_nested=False)
 if opts.get("init","stock")=="stock":
@@ -45,7 +50,7 @@ for k, ps in enumerate(stages):
     t0=time.time()
     _, res = eq.solve(objective=obj, ftol=float(opts.get("ftol",1e-8)), xtol=1e-12, gtol=1e-12,
         maxiter=maxiter if k==len(stages)-1 else int(opts.get("stage",25)), verbose=int(opts.get("verbose",1)),
-        options={"tr_method":"banded"})
+        options={"tr_method":"qr" if zern else "banded"})
     dt=time.time()-t0; t_all+=dt; nit+=int(res["nit"])
     print(json.dumps(dict(stage=ps, time=dt, nit=int(res["nit"]), nfev=int(res["nfev"]), cost=float(res["cost"]),
         parts={k_: round(v,2) for k_,v in T.items()}, counts=dict(C))), flush=True)

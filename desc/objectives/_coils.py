@@ -4,7 +4,7 @@ import warnings
 import numpy as np
 from scipy.constants import mu_0
 
-from desc.backend import jax, jnp
+from desc.backend import jax, jit, jnp
 from desc.backend import tree_broadcast as jax_tree_broadcast
 from desc.backend import tree_flatten, tree_leaves, tree_map, tree_unflatten
 from desc.batching import vmap_chunked
@@ -18,6 +18,7 @@ from desc.utils import (
     copy_rpz_periods,
     errorif,
     rpz2xyz,
+    rpz2xyz_vec,
     safenorm,
     setdefault,
     warnif,
@@ -876,7 +877,112 @@ class CoilIntegratedCurvature(_CoilObjective):
         return out[self._coilset_tree["objective_mask"]]
 
 
-class CoilSetMinDistance(_Objective):
+class _PerCoilJacobianMixin:
+    """Exact Jacobian of a per-coil distance objective, assembled coil by coil.
+
+    Ported from the structure of XCoil (github.com/PedroFranciscoGil/XCoil). Reverse
+    mode AD of these objectives re-runs the whole pairwise distance computation once per
+    output row, i.e. ``O(num_coils^3)`` for coil-coil distances. Here instead:
+
+    1. The physical coil positions ``x_l`` and their derivatives wrt the parameters of
+       the base coil they belong to are computed once, by forward mode AD with one
+       tangent per *coil parameter* (shared by all coils, since each position depends on
+       one coil only): ``dim_c`` passes instead of ``num_coils * dim_c``.
+    2. Each output row is differentiated wrt the positions only, which costs about one
+       evaluation of that row.
+    3. Both are contracted per coil, and the copies of a base coil are summed.
+
+    The result equals the AD Jacobian to rounding.
+    """
+
+    def _pc_pos_fun(self, coilset, grid):
+        def pos(p2d):
+            params = coilset.unpack_params(jnp.ravel(p2d))
+            return coilset._compute_position(params=params, grid=grid, basis="xyz")
+
+        return pos
+
+    def _pc_build(self, coilset, grid):
+        """Decide whether the per-coil Jacobian applies; return the coil map or None."""
+        from desc.magnetic_fields._coilset_bn import is_fast_coilset
+
+        self._pc_ok = bool(
+            self._fast_jac
+            and self._loss_function is None
+            and is_fast_coilset(coilset)
+        )
+        if not self._pc_ok:
+            return None
+        C = len(coilset)
+        p = jnp.reshape(coilset.pack_params(coilset.params_dict), (C, -1))
+        pos = self._pc_pos_fun(coilset, grid)
+        T = jnp.eye(C)[:, :, None] * jnp.ones_like(p)[None]
+        dX = jax.jit(jax.vmap(lambda t: jax.jvp(pos, (p,), (t,))[1]))(T)
+        nrm = np.asarray(jnp.sqrt(jnp.sum(dX**2, axis=(2, 3))))  # (C, num_coils)
+        base = np.argmax(nrm, axis=0)
+        others = nrm.copy()
+        others[base, np.arange(nrm.shape[1])] = 0.0
+        if np.any(others > 1e-12 * nrm.max()):  # a position depends on several coils
+            self._pc_ok = False
+            return None
+        return jnp.asarray(base)
+
+    def _pc_positions(self, coilset, grid, params):
+        """Positions (P, q, 3) and d positions / d own-coil params (P, q, 3, dim_c)."""
+        if not isinstance(params, (jnp.ndarray, np.ndarray)):
+            params = coilset.pack_params(params)
+        p2d = jnp.reshape(params, (len(coilset), -1))
+        x, f_jvp = jax.linearize(self._pc_pos_fun(coilset, grid), p2d)
+        dim_c = p2d.shape[1]
+        T = jnp.eye(dim_c)[:, None, :] * jnp.ones_like(p2d)[None]
+        dX = jax.vmap(f_jvp)(T)  # (dim_c, P, q, 3)
+        return x, jnp.moveaxis(dX, 0, -1), p2d.shape
+
+    def _pc_jacobian(self, op, args, kwargs):
+        raw_constants = kwargs.get("constants", None)
+        constants = self._get_deprecated_constants(raw_constants)
+        f, J = self._pc_unscaled_and_jac(args[0], constants)
+        if op == "unscaled":
+            post = lambda f: f
+        elif op == "scaled":
+            post = lambda f: self._scale(f, constants=raw_constants)
+        else:
+            post = lambda f: self._scale(self._shift(f), constants=raw_constants)
+        # post-processing is elementwise, so its Jacobian is diagonal
+        _, d = jax.jvp(post, (f,), (jnp.ones_like(f),))
+        return (d[:, None] * J,)
+
+    @jit
+    def jac_scaled(self, *args, **kwargs):
+        """Compute Jacobian matrix of self.compute_scaled wrt x."""
+        if self._pc_ok:
+            return self._pc_jacobian("scaled", args, kwargs)
+        return super().jac_scaled(*args, **kwargs)
+
+    @jit
+    def jac_scaled_error(self, *args, **kwargs):
+        """Compute Jacobian matrix of self.compute_scaled_error wrt x."""
+        if self._pc_ok:
+            return self._pc_jacobian("scaled_error", args, kwargs)
+        return super().jac_scaled_error(*args, **kwargs)
+
+    @jit
+    def jac_unscaled(self, *args, **kwargs):
+        """Compute Jacobian matrix of self.compute_unscaled wrt x."""
+        if self._pc_ok:
+            return self._pc_jacobian("unscaled", args, kwargs)
+        return super().jac_unscaled(*args, **kwargs)
+
+    def _set_derivatives(self):
+        # the Jacobian is assembled directly, so Jacobian-vector products use it
+        # ("rev" branch of _Objective._jvp)
+        if getattr(self, "_pc_ok", False):
+            self._deriv_mode = "rev"
+        else:
+            super()._set_derivatives()
+
+
+class CoilSetMinDistance(_PerCoilJacobianMixin, _Objective):
     """Target the minimum distance between coils in a coilset.
 
     Will yield one value per coil in the coilset, which is the minimum distance to
@@ -910,6 +1016,10 @@ class CoilSetMinDistance(_Objective):
         usage when you have hundreds of small coils, with a recommended value of about
         num_neighbors = 20. Default value of None or num_neighbors >= num_coils - 1
         computes the full pairwise distances.
+    fast_jac : bool, optional
+        Whether to assemble the Jacobian coil by coil (exact, much faster for many
+        coils) instead of with automatic differentiation of the whole objective. Only
+        used for a CoilSet of coils of one type, with no loss function. Default True.
 
     """
 
@@ -922,6 +1032,8 @@ class CoilSetMinDistance(_Objective):
     _static_attrs = _Objective._static_attrs + [
         "_use_softmin",
         "_dist_chunk_size",
+        "_fast_jac",
+        "_pc_ok",
         "_num_neighbors",
     ]
 
@@ -946,6 +1058,7 @@ class CoilSetMinDistance(_Objective):
         softmin_alpha=1.0,
         dist_chunk_size=None,
         num_neighbors=None,
+        fast_jac=True,
     ):
         from desc.coils import CoilSet
 
@@ -955,6 +1068,8 @@ class CoilSetMinDistance(_Objective):
         self._use_softmin = use_softmin
         self._softmin_alpha = softmin_alpha
         self._dist_chunk_size = dist_chunk_size
+        self._fast_jac = fast_jac
+        self._pc_ok = False
         self._num_neighbors = num_neighbors
         errorif(
             not isinstance(coil, CoilSet),
@@ -990,6 +1105,7 @@ class CoilSetMinDistance(_Objective):
 
         self._dim_f = coilset.num_coils
         self._constants = {"coilset": coilset, "grid": grid, "quad_weights": 1.0}
+        self._constants["coil_map"] = self._pc_build(coilset, grid)
 
         if self._normalize:
             coils = tree_leaves(coilset, is_leaf=lambda x: not hasattr(x, "__len__"))
@@ -1019,41 +1135,47 @@ class CoilSetMinDistance(_Objective):
         pts = constants["coilset"]._compute_position(
             params=params, grid=constants["grid"], basis="xyz"
         )  # pts.shape = (num_coils, num_nodes, 3)
-        num_coils = self.dim_f
-
-        if self._num_neighbors is not None and self._num_neighbors < num_coils - 1:
-            # only consider nearest neighbors
-            centroids = jnp.mean(pts, axis=1)  # (num_coils, 3)
-            centroid_dists = safenorm(centroids[:, None] - centroids[None, :], axis=-1)
-            centroid_dists = centroid_dists.at[jnp.diag_indices(num_coils)].set(jnp.inf)
-
-            def get_other_pts(k):
-                neighbors_idx = jax.lax.stop_gradient(
-                    jnp.argsort(centroid_dists[k])[: self._num_neighbors]
-                )
-                return pts[neighbors_idx]
-
-        else:  # consider all other coils
-
-            def get_other_pts(k):
-                return jnp.delete(pts, k, axis=0, assume_unique_indices=True)
-
-        def body(k):
-            # dist[i,j,n] is the distance from the jth point on the kth coil
-            # to the nth point on the ith coil; shape(ncoils,num_nodes,num_nodes)
-            coil_pts = pts[k]
-            other_pts = get_other_pts(k)
-            dist = safenorm(coil_pts[None, :, None] - other_pts[:, None], axis=-1)
-            if self._use_softmin:
-                return softmin(dist, self._softmin_alpha)
-            return jnp.min(dist)
-
         k = jnp.arange(self.dim_f)
+        body = lambda k: self._row(k, pts)
         min_dist_per_coil = vmap_chunked(body, chunk_size=self._dist_chunk_size)(k)
         return min_dist_per_coil
 
+    def _row(self, k, pts):
+        """Minimum distance from physical coil k to the other coils."""
+        num_coils = self.dim_f
+        coil_pts = pts[k]
+        if self._num_neighbors is not None and self._num_neighbors < num_coils - 1:
+            centroids = jnp.mean(pts, axis=1)  # (num_coils, 3)
+            centroid_dists = safenorm(centroids[:, None] - centroids[None, :], axis=-1)
+            centroid_dists = centroid_dists.at[jnp.diag_indices(num_coils)].set(jnp.inf)
+            neighbors_idx = jax.lax.stop_gradient(
+                jnp.argsort(centroid_dists[k])[: self._num_neighbors]
+            )
+            other_pts = pts[neighbors_idx]
+        else:  # consider all other coils
+            other_pts = jnp.delete(pts, k, axis=0, assume_unique_indices=True)
+        dist = safenorm(coil_pts[None, :, None] - other_pts[:, None], axis=-1)
+        if self._use_softmin:
+            return softmin(dist, self._softmin_alpha)
+        return jnp.min(dist)
 
-class PlasmaCoilSetDistanceBound(_Objective):
+    def _pc_unscaled_and_jac(self, params, constants):
+        coilset = constants["coilset"]
+        pts, dX, (C, dim_c) = self._pc_positions(coilset, constants["grid"], params)
+        coil_map = constants["coil_map"]
+
+        def row(k):
+            f, G = jax.value_and_grad(self._row, argnums=1)(k, pts)  # G: (P, q, 3)
+            H = jnp.einsum("lqa,lqai->li", G, dX)  # (P, dim_c)
+            return f, jax.ops.segment_sum(H, coil_map, num_segments=C).ravel()
+
+        f, J = vmap_chunked(row, chunk_size=self._dist_chunk_size)(
+            jnp.arange(self.dim_f)
+        )
+        return f, J
+
+
+class PlasmaCoilSetDistanceBound(_PerCoilJacobianMixin, _Objective):
     """Target the distance between the plasma and coilset.
 
     Will yield one or two values per coil in the coilset, depending on the mode
@@ -1115,6 +1237,10 @@ class PlasmaCoilSetDistanceBound(_Objective):
         a large number of coils, or if the resolution is very high, setting this to a
         small value will reduce peak memory usage at the cost of slightly increased
         runtime.
+    fast_jac : bool, optional
+        Whether to assemble the Jacobian coil by coil (exact, much faster for many
+        coils) instead of with automatic differentiation of the whole objective. Only
+        used for a CoilSet of coils of one type, with no loss function. Default True.
 
     """
 
@@ -1129,6 +1255,8 @@ class PlasmaCoilSetDistanceBound(_Objective):
         "_coils_fixed",
         "_use_softmin",
         "_dist_chunk_size",
+        "_fast_jac",
+        "_pc_ok",
     ]
 
     _scalar = False
@@ -1156,6 +1284,7 @@ class PlasmaCoilSetDistanceBound(_Objective):
         use_softmin=False,
         softmin_alpha=1.0,
         dist_chunk_size=None,
+        fast_jac=True,
     ):
         if target is None and bounds is None:
             bounds = (0, 1)
@@ -1174,6 +1303,8 @@ class PlasmaCoilSetDistanceBound(_Objective):
         self._use_softmin = use_softmin
         self._softmin_alpha = softmin_alpha
         self._dist_chunk_size = dist_chunk_size
+        self._fast_jac = fast_jac
+        self._pc_ok = False
         errorif(eq_fixed and coils_fixed, ValueError, "Cannot fix both eq and coil")
         things = []
         if not eq_fixed:
@@ -1260,6 +1391,9 @@ class PlasmaCoilSetDistanceBound(_Objective):
             coils_pts = coil._compute_position(params=coil.params_dict, grid=coil_grid)
             self._constants["coil_coords"] = coils_pts
 
+        self._pc_ok = False
+        if self._eq_fixed:
+            self._constants["coil_map"] = self._pc_build(coil, coil_grid)
         if self._normalize:
             scales = compute_scaling_factors(eq)
             self._normalization = scales["a"]
@@ -1322,36 +1456,57 @@ class PlasmaCoilSetDistanceBound(_Objective):
             plasma_pts = rpz2xyz(rpz)
 
         def body(k):
-            # dist btwn all pts; shape(ncoils,plasma_grid.num_nodes,coil_grid.num_nodes)
-            dist = safenorm(coils_pts[k][None, :, :] - plasma_pts[:, None, :], axis=-1)
-            if self._use_softmin:
-                # minimum over plasma points, then max over coil points
-                max = softmax(
-                    softmin(dist, self._softmin_alpha, axis=0), self._softmin_alpha
-                )
-                # minimum over all points
-                min = softmin(dist, self._softmin_alpha)
-            else:
-                max = jnp.max(jnp.min(dist, axis=0))
-                min = jnp.min(dist)
-
-            if self._mode == "max":
-                return max
-            if self._mode == "min":
-                return min
-            return jnp.array([min, max])
+            return self._row(coils_pts[k], plasma_pts)
 
         if self._mode == "bound":
             k = jnp.arange(self.dim_f // 2)
         else:
             k = jnp.arange(self.dim_f)
-
         extreme_dist_per_coil = vmap_chunked(body, chunk_size=self._dist_chunk_size)(k)
-
         # if mode is bound, flatten the output
         extreme_dist_per_coil = extreme_dist_per_coil.flatten()
-
         return extreme_dist_per_coil
+
+    def _row(self, coil_pts, plasma_pts):
+        """Min and/or max distance from one physical coil to the plasma."""
+        # dist btwn all pts; shape(plasma_grid.num_nodes,coil_grid.num_nodes)
+        dist = safenorm(coil_pts[None, :, :] - plasma_pts[:, None, :], axis=-1)
+        if self._use_softmin:
+            # minimum over plasma points, then max over coil points
+            max = softmax(
+                softmin(dist, self._softmin_alpha, axis=0), self._softmin_alpha
+            )
+            # minimum over all points
+            min = softmin(dist, self._softmin_alpha)
+        else:
+            max = jnp.max(jnp.min(dist, axis=0))
+            min = jnp.min(dist)
+        if self._mode == "max":
+            return max
+        if self._mode == "min":
+            return min
+        return jnp.array([min, max])
+
+    def _pc_unscaled_and_jac(self, params, constants):
+        # only built when the equilibrium is fixed: row k depends on coil k only
+        coilset = constants["coil"]
+        pts, dX, (C, dim_c) = self._pc_positions(
+            coilset, constants["coil_grid"], params
+        )
+        plasma_pts = constants["plasma_coords"]
+        coil_map = constants["coil_map"]
+        P = pts.shape[0]
+
+        def row(k):
+            fun = lambda x: jnp.atleast_1d(self._row(x, plasma_pts))
+            f, vjp = jax.vjp(fun, pts[k])
+            (G,) = jax.vmap(vjp)(jnp.eye(f.size))  # (nrow, q, 3)
+            H = jnp.einsum("rqa,qai->ri", G, dX[k])  # (nrow, dim_c)
+            Jk = jnp.zeros((f.size, C, dim_c)).at[:, coil_map[k]].set(H)
+            return f, Jk.reshape(f.size, C * dim_c)
+
+        f, J = vmap_chunked(row, chunk_size=self._dist_chunk_size)(jnp.arange(P))
+        return f.reshape(-1), J.reshape(-1, C * dim_c)
 
 
 class PlasmaCoilSetMinDistance(PlasmaCoilSetDistanceBound):
@@ -1407,6 +1562,10 @@ class PlasmaCoilSetMinDistance(PlasmaCoilSetDistanceBound):
         a large number of coils, or if the resolution is very high, setting this to a
         small value will reduce peak memory usage at the cost of slightly increased
         runtime.
+    fast_jac : bool, optional
+        Whether to assemble the Jacobian coil by coil (exact, much faster for many
+        coils) instead of with automatic differentiation of the whole objective. Only
+        used for a CoilSet of coils of one type, with no loss function. Default True.
 
     """
 
@@ -1441,6 +1600,7 @@ class PlasmaCoilSetMinDistance(PlasmaCoilSetDistanceBound):
         use_softmin=False,
         softmin_alpha=1.0,
         dist_chunk_size=None,
+        fast_jac=True,
     ):
         if target is None and bounds is None:
             bounds = (1, np.inf)
@@ -1464,6 +1624,7 @@ class PlasmaCoilSetMinDistance(PlasmaCoilSetDistanceBound):
             use_softmin=use_softmin,
             softmin_alpha=softmin_alpha,
             dist_chunk_size=dist_chunk_size,
+            fast_jac=fast_jac,
         )
 
 
@@ -1636,6 +1797,12 @@ class QuadraticFlux(_Objective):
         Size to split singular integral computation for B_plasma into chunks.
         If no chunking should be done or the chunk size is the full input
         then supply ``None``. Default is ``bs_chunk_size``.
+    fast_jac : bool
+        If True (default) and ``field`` is a single CoilSet of identical coils
+        (not SplineXYZ), evaluate B*n with a fused symmetry-folded kernel and its
+        Jacobian with exact per-coil partials (see
+        ``desc.magnetic_fields._coilset_bn``), which costs a few field evaluations
+        instead of one per optimization variable. Otherwise use autodiff.
 
     """
 
@@ -1648,6 +1815,8 @@ class QuadraticFlux(_Objective):
         "_B_plasma_chunk_size",
         "_bs_chunk_size",
         "_vacuum",
+        "_fast_jac",
+        "_geom",
     ]
 
     _scalar = False
@@ -1674,6 +1843,7 @@ class QuadraticFlux(_Objective):
         *,
         bs_chunk_size=None,
         B_plasma_chunk_size=None,
+        fast_jac=True,
         **kwargs,
     ):
         from desc.geometry import FourierRZToroidalSurface
@@ -1688,6 +1858,8 @@ class QuadraticFlux(_Objective):
         self._vacuum = vacuum
         self._bs_chunk_size = bs_chunk_size
         self._B_plasma_chunk_size = setdefault(B_plasma_chunk_size, bs_chunk_size)
+        self._fast_jac = bool(fast_jac)
+        self._geom = None
         errorif(
             isinstance(eq, FourierRZToroidalSurface),
             TypeError,
@@ -1768,7 +1940,35 @@ class QuadraticFlux(_Objective):
             )
         )
 
+        from desc.magnetic_fields._coilset_bn import (
+            coilset_copy_tables,
+            is_fast_coilset,
+            make_coil_geometry,
+        )
+
+        self._fast_jac = (
+            self._fast_jac
+            and len(self._field) == 1
+            and is_fast_coilset(self._field[0])
+            and (self._field_grid is None or isinstance(self._field_grid, _Grid))
+        )
+        fast = None
+        if self._fast_jac:
+            coilset = self._field[0]
+            self._geom = make_coil_geometry(coilset, self._field_grid)
+            M, sgn = coilset_copy_tables(coilset)
+            rpz = jnp.array([eval_data["R"], eval_data["phi"], eval_data["Z"]]).T
+            fast = {
+                "M": jnp.asarray(M),
+                "s": jnp.asarray(sgn),
+                "X": rpz2xyz(rpz),
+                "n": rpz2xyz_vec(eval_data["n_rho"], phi=eval_data["phi"]),
+            }
+        else:
+            self._geom = None
+
         self._constants = {
+            "fast": fast,
             "field": SumMagneticField(self._field),
             "field_grid": self._field_grid,
             "quad_weights": w,
@@ -1811,6 +2011,16 @@ class QuadraticFlux(_Objective):
         eval_data = constants["eval_data"]
         B_plasma = constants["B_plasma"]
 
+        if self._fast_jac:
+            from desc.magnetic_fields._coilset_bn import coilset_bn
+
+            fast = constants["fast"]
+            p = self._coil_params_2d(field_params[0])
+            B_ext = coilset_bn(
+                self._geom, p, fast["X"], fast["n"], fast["M"], fast["s"]
+            )
+            return (B_ext + B_plasma) * jnp.sqrt(eval_data["|e_theta x e_zeta|"])
+
         x = jnp.array([eval_data["R"], eval_data["phi"], eval_data["Z"]]).T
 
         # B_ext is not pre-computed because field is not fixed
@@ -1824,6 +2034,69 @@ class QuadraticFlux(_Objective):
         B_ext = jnp.sum(B_ext * eval_data["n_rho"], axis=-1)
         f = (B_ext + B_plasma) * jnp.sqrt(eval_data["|e_theta x e_zeta|"])
         return f
+
+    def _coil_params_2d(self, params):
+        """CoilSet parameters (list of dicts or flat array) as (C, dim_c)."""
+        coilset = self._field[0]
+        if not isinstance(params, (jnp.ndarray, np.ndarray)):
+            params = coilset.pack_params(params)
+        return jnp.reshape(params, (len(coilset), -1))
+
+    def _fast_jacobian(self, op, args, kwargs):
+        """Exact Jacobian of compute_<op> wrt the CoilSet parameters, per coil."""
+        from desc.magnetic_fields._coilset_bn import coilset_bn_and_jac
+
+        raw_constants = kwargs.get("constants", None)
+        constants = self._get_deprecated_constants(raw_constants)
+        eval_data = constants["eval_data"]
+        fast = constants["fast"]
+        p = self._coil_params_2d(args[0])
+        bn, J = coilset_bn_and_jac(
+            self._geom, p, fast["X"], fast["n"], fast["M"], fast["s"]
+        )
+        sq = jnp.sqrt(eval_data["|e_theta x e_zeta|"])
+        f = (bn + constants["B_plasma"]) * sq
+        if op == "unscaled":
+            post = lambda f: f
+        elif op == "scaled":
+            post = lambda f: self._scale(f, constants=raw_constants)
+        else:
+            post = lambda f: self._scale(self._shift(f), constants=raw_constants)
+        # post-processing is elementwise, so its Jacobian is diagonal
+        _, d = jax.jvp(post, (f,), (jnp.ones_like(f),))
+        return ((d * sq)[:, None] * J,)
+
+    def _use_fast_jac(self):
+        return self._fast_jac and self._loss_function is None
+
+    @jit
+    def jac_scaled(self, *args, **kwargs):
+        """Compute Jacobian matrix of self.compute_scaled wrt x."""
+        if self._use_fast_jac():
+            return self._fast_jacobian("scaled", args, kwargs)
+        return super().jac_scaled(*args, **kwargs)
+
+    @jit
+    def jac_scaled_error(self, *args, **kwargs):
+        """Compute Jacobian matrix of self.compute_scaled_error wrt x."""
+        if self._use_fast_jac():
+            return self._fast_jacobian("scaled_error", args, kwargs)
+        return super().jac_scaled_error(*args, **kwargs)
+
+    @jit
+    def jac_unscaled(self, *args, **kwargs):
+        """Compute Jacobian matrix of self.compute_unscaled wrt x."""
+        if self._use_fast_jac():
+            return self._fast_jacobian("unscaled", args, kwargs)
+        return super().jac_unscaled(*args, **kwargs)
+
+    def _set_derivatives(self):
+        # the per-coil Jacobian is assembled directly, so Jacobian-vector products
+        # use it ("rev" branch of _Objective._jvp) instead of one AD pass per column
+        if self._fast_jac and self._loss_function is None:
+            self._deriv_mode = "rev"
+        else:
+            super()._set_derivatives()
 
 
 class SurfaceQuadraticFlux(_Objective):

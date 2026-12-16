@@ -238,5 +238,29 @@
   "pstages": "0,1",
   "init": "stock",
   "message": "Maximum number of iterations has been exceeded."
+ },
+ {
+  "label": "p5_L12_cut0.5_nq4",
+  "F_norm": 0.00163152562720232,
+  "dR_max": 0.005701476582450349,
+  "dZ_max": 0.005769976636031321,
+  "daxis_R": -0.0024041526887441655,
+  "free_profile": "iota",
+  "dprofile_max_rel": 0.016242041509439597,
+  "basis": "bspline",
+  "L": 12,
+  "nq": 4,
+  "degree": 5,
+  "axis_power": "full",
+  "cut": 0.5,
+  "first": 1.0,
+  "tr": "banded",
+  "modes": 2931,
+  "grid_nodes": 17750,
+  "solve_time_s": 5785.387238740921,
+  "iterations": 55,
+  "pstages": "0,1",
+  "init": "stock",
+  "message": "Maximum number of iterations has been exceeded."
  }
 ]

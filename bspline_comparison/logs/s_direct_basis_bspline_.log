@@ -1,9 +1,9 @@
 Building objective: force
 Precomputing transforms
-Timer: Precomputing transforms = 1.49 sec
+Timer: Precomputing transforms = 1.56 sec
 ObjectiveFunction deriv_mode : batched
-ObjectiveFunction jac_chunk_size: 2624
-Timer: Objective build = 2.19 sec
+ObjectiveFunction jac_chunk_size: 2644
+Timer: Objective build = 2.30 sec
 Building objective: lcfs R
 Building objective: lcfs Z
 Building objective: fixed Psi
@@ -27,11 +27,11 @@ self_consistency Z jac_chunk_size: None
 lambda gauge jac_chunk_size: None
 axis R self consistency jac_chunk_size: None
 axis Z self consistency jac_chunk_size: None
-Timer: Objective build = 409 ms
-Timer: LinearConstraintProjection build = 3.74 sec
+Timer: Objective build = 408 ms
+Timer: LinearConstraintProjection build = 3.78 sec
 Number of parameters: 3733
 Number of objectives: 18434
-Timer: Initializing the optimization = 6.40 sec
+Timer: Initializing the optimization = 6.58 sec
 
 Starting optimization
 Using method: lsq-exact
@@ -343,8 +343,8 @@ Warning: Maximum number of iterations has been exceeded.
          Iterations: 300
          Function evaluations: 310
          Jacobian evaluations: 301
-Timer: Solution time = 30.4 min
-Timer: Avg time per step = 6.06 sec
+Timer: Solution time = 32.7 min
+Timer: Avg time per step = 6.52 sec
 ==============================================================================================================
                                                                  Start  -->   End
 Total (sum of squares):                                      1.184e+00  -->   1.222e-06, 
@@ -362,11 +362,4 @@ Fixed iota profile error:                                    0.000e+00  -->   0.
 Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
 ==============================================================================================================
 
-Traceback (most recent call last):
-  File "/home/claude/desc/bspline_comparison/heliotron.py", line 135, in <module>
-    row = dict(
-        label=label,
-    ...<10 lines>...
-        **{k: v for k, v in opts.items() if k not in ("basis", "mode")},
-    )
-TypeError: dict() got multiple values for keyword argument 'L'
+{"label": "s_direct", "basis": "bspline", "mode": "direct", "L": 16, "modes": 1314, "F_norm": 0.0011671999368758374, "total_time_s": 1970.5935599803925, "iterations": 300, "solves": 1, "steps": 1, "nested": true, "opts": {"L": "16", "degree": "3", "nq": "3", "cut": "0.5", "tr": "banded", "maxiter": "300"}}

@@ -24,5 +24,26 @@
   "solves": 10,
   "steps": 10,
   "nested": true
+ },
+ {
+  "label": "s_direct",
+  "basis": "bspline",
+  "mode": "direct",
+  "L": 16,
+  "modes": 1314,
+  "F_norm": 0.0011671999368758374,
+  "total_time_s": 1970.5935599803925,
+  "iterations": 300,
+  "solves": 1,
+  "steps": 1,
+  "nested": true,
+  "opts": {
+   "L": "16",
+   "degree": "3",
+   "nq": "3",
+   "cut": "0.5",
+   "tr": "banded",
+   "maxiter": "300"
+  }
  }
 ]

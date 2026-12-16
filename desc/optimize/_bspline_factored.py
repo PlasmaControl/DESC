@@ -37,7 +37,7 @@ import numpy as np
 from desc.backend import jit, jnp
 
 # colors per chunk in the factored Jacobian
-_CHUNK = 128
+_CHUNK = 64
 
 _PARAMS = {
     "R_lmn": ("R", "R_basis"),
@@ -335,7 +335,9 @@ class FactoredJacobian:
                 # degree splines
                 def chunk(t, g=g):
                     acc = jnp.zeros((2, n, _CHUNK))
-                    Ssum = [jnp.zeros((nsurf, _CHUNK)) for _ in skeys]
+                    # pointwise sums first, one segment sum per surface quantity
+                    # (scatters are slow on CPU)
+                    Wsum = [jnp.zeros((n, _CHUNK)) for _ in skeys]
                     for k, (dr, dt, dz) in zip(g["keys"], g["ders"]):
                         Bk = (
                             t["rad"][dr][surf_idx]
@@ -343,10 +345,12 @@ class FactoredJacobian:
                             * t["tor"][dz][ze_idx]
                         )
                         acc = acc + A[kpos[k]].reshape(2, n)[:, :, None] * Bk[None]
-                        for qi, q in enumerate(skeys):
-                            Ssum[qi] = Ssum[qi] + jax.ops.segment_sum(
-                                W[qi][k][:, None] * Bk, surf_idx, num_segments=nsurf
-                            )
+                        for qi in range(len(skeys)):
+                            Wsum[qi] = Wsum[qi] + W[qi][k][:, None] * Bk
+                    Ssum = [
+                        jax.ops.segment_sum(w, surf_idx, num_segments=nsurf)
+                        for w in Wsum
+                    ]
                     for qi in range(len(skeys)):
                         acc = acc + (
                             B[qi].reshape(2, n)[:, :, None] * Ssum[qi][surf_idx][None]

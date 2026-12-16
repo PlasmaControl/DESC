@@ -216,3 +216,14 @@ residual down on the nodes (final cost 5.5e-7) while the force error between the
 75 times worse. This agrees with the comparison thread's note (degree 5 with 2 points
 fitted its own nodes to 9.7e-4 but was 0.18 between them). 3 points per interval is
 the floor for degree 5; collocation cannot be cut this way.
+
+## Jacobian per call (degree 5, 16 intervals, 3 points per interval)
+
+The factored Jacobian is the largest part of each iteration (39 percent of stage 2).
+Chunks of 64 colors instead of 128, and one segment sum per surface quantity instead
+of one per field: 8.4 s -> 6.7 s per call (`speedup/jprof.py`). Larger chunks are
+slower (256: 9.3 s, 512: 10.4 s). The rest of the cost is the elementwise products of
+the radial, poloidal and toroidal factors over (nodes, colors) for every field: about
+2e8 entries times nine fields per parameter. A further cut would need the products
+shared between fields with the same poloidal and toroidal derivative orders. Not
+done.

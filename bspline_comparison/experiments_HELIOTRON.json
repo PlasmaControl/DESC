@@ -151,5 +151,17 @@
   "basis": "zernike",
   "L": 24,
   "modes": 598
+ },
+ {
+  "label": "s_direct",
+  "F_norm": 0.0011671999368758374,
+  "dR_max": 0.050975430239766695,
+  "dZ_max": 0.03542489072792676,
+  "daxis_R": -0.0523545343076357,
+  "free_profile": "current",
+  "dprofile_max_rel": 0.002664756605734724,
+  "basis": "bspline",
+  "L": 16,
+  "modes": 1314
  }
 ]

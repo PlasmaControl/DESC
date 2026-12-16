@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/home/claude/desc/bspline_comparison/experiments.py", line 112, in <module>
+    opts = dict(a.split("=") for a in sys.argv[3:])
+ValueError: dictionary update sequence element #0 has length 1; 2 is required

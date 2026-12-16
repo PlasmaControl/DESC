@@ -343,3 +343,28 @@ def test_block_svd_inv_null():
     for z in Z.T:
         cols = set(np.nonzero(np.abs(z) > 1e-12)[0])
         assert any(cols <= g for g in groups)
+
+
+@pytest.mark.unit
+def test_spline_grid_mres_covers_kept_modes():
+    """The poloidal resolution resolves every mode with a function at the node."""
+    from desc.grid import SplineConcentricGrid, spline_grid_mres
+
+    basis = BSplineDoubleFourierBasis(
+        L=8, M=6, N=0, degree=3, axis_power="full", radial_cut=0.5
+    )
+    rho = np.linspace(0.02, 1, 40)
+    mres = spline_grid_mres(basis, rho, 12)
+    knots = np.asarray(basis.knots)
+    for i, r in enumerate(rho):
+        e = min(np.searchsorted(knots, r, side="right") - 1, basis.L - 1)
+        vals = np.asarray(
+            basis.radial(np.array([r]), basis.modes[:, 0], basis.modes[:, 1])
+        )
+        present = np.abs(basis.modes[np.abs(vals[0]) > 0, 1])
+        assert mres[i] >= 2 * present.max()
+    # the linear rule cut * m / M misses some of them near the axis
+    assert mres[0] > np.ceil(12 * rho[0] / 0.5)
+    grid = SplineConcentricGrid(rho, M=12, N=0, mres=mres)
+    counts = np.bincount(np.unique(grid.nodes[:, 0], return_inverse=True)[1])
+    np.testing.assert_array_equal(counts, 2 * np.maximum(mres, 2) + 1)

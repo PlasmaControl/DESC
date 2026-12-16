@@ -10,12 +10,12 @@ from desc.grid import (
     LinearGrid,
     QuadratureGrid,
     SplineConcentricGrid,
+    spline_grid_mres,
 )
 from desc.utils import Timer
 
 from .normalization import compute_scaling_factors
 from .objective_funs import _Objective, collect_docs
-
 
 
 def _default_force_grid(eq):
@@ -30,8 +30,17 @@ def _default_force_grid(eq):
         ).flatten()
         cut = getattr(eq.R_basis, "radial_cut", 0.0)
         if cut > 0:
+            # resolve every poloidal mode with a radial function nonzero at the
+            # node; cut * m / M alone misses the modes whose support reaches in
+            mres = spline_grid_mres(eq.R_basis, rho, eq.M_grid)
             return SplineConcentricGrid(
-                rho, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP, sym=eq.sym, cut=cut
+                rho,
+                M=eq.M_grid,
+                N=eq.N_grid,
+                NFP=eq.NFP,
+                sym=eq.sym,
+                cut=cut,
+                mres=mres,
             )
         return LinearGrid(
             rho=rho, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP, sym=eq.sym, axis=False

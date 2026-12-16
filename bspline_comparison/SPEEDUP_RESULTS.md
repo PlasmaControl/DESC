@@ -32,3 +32,24 @@ iterations (stored L=24: 1.73e-3; not converged). Where the time goes in stage 0
 trust-region step 243 s (75 Cholesky factorizations at 1.9 s, 75 PCG solves, 8 rejected
 steps), normal blocks 50 s, Jacobian 26 s. So the step linear algebra is now the
 bottleneck.
+
+## 2. Per-interval data layout, faster block solves, reused factorizations
+
+`desc/optimize/_bspline_structure.py`.
+- The compressed Jacobian is stored per radial interval (rows of the interval x the
+  columns active there). J@v and J.T@u become batched dense products: 0.18 s -> 0.014 s
+  each. Normal blocks 5.1 s -> 3.6 s.
+- Block Cholesky unrolled over blocks, kept as separate per-block arrays and with
+  explicit inverses of the diagonal blocks: a solve with the factor 0.19 s -> 0.013 s
+  (the old scan copied every 29 MB block out of the stacked array).
+- The trust-region step keeps its factorizations and the alpha=0 step on the Jacobian,
+  so the steps after a rejected one reuse them, and a factorization whose shift is within
+  10x of the wanted one is reused as the CG preconditioner (a few CG iterations at
+  0.055 s each instead of a 1.8 s factorization). The secular-equation derivative is
+  then computed with CG too, so the alpha iteration keeps its convergence.
+
+Timed solve, stage 0 only (zero pressure, 10 iterations, from the stored solution,
+`timed_solve.py NCSX 3 16 2 0.5 10 pst=0`): 356 s -> 171 s, same iterations (10) and
+function evaluations (19), final cost 1.4277e-6 vs 1.4286e-6. Factorizations 75 -> 27,
+trust-region step 243 s -> 86 s. Per iteration now: Jacobian 2.5 s, normal blocks 3.6 s,
+trust-region step 8.6 s.

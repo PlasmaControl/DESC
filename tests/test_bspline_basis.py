@@ -244,13 +244,9 @@ def test_bspline_structured_jacobian_and_banded_solve():
     # exactly singular J.T@J (a zero column): the factorization fails at alpha=0,
     # falls back to a small shift, and the step still solves the problem
     j0 = st.num_vars // 2
-    data = np.array(Jc.data)
-    data[:, st.color[j0]] = np.where(
-        np.asarray(st.colmap)[st.row_elem, st.color[j0]] == j0,
-        0.0,
-        data[:, st.color[j0]],
-    )
-    Js = CompressedJacobian(st, jnp.asarray(data))
+    d0 = np.ones(st.num_vars)
+    d0[j0] = 0.0
+    Js = CompressedJacobian(st, jnp.array(Jc.data), local=True).scale_columns(d0)
     Jd = Js.todense()
     assert np.all(Jd[:, j0] == 0)
     Ds, Es = Js.normal_blocks()

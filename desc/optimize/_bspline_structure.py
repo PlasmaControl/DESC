@@ -230,16 +230,20 @@ class CompressedJacobian:
     structure : BSplineStructure
         Sparsity structure.
     data : ndarray, shape(dim_f, num_colors)
-        Output of the grouped JVPs.
+        Output of the grouped JVPs. It is stored per radial interval (see ``_ops``).
+    local : bool
+        Whether ``data`` is already in the per interval layout.
 
     """
 
-    def __init__(self, structure, data):
+    def __init__(self, structure, data, local=False):
         self.structure = structure
-        self.data = data
-        self.shape = (data.shape[0], structure.num_vars)
-        self.dtype = data.dtype
         self._ops = _ops(structure)
+        if not local:
+            data = self._ops["local"](data)
+        self.data = data  # shape(num_intervals, rows per interval, active columns)
+        self.shape = (structure.row_elem.size, structure.num_vars)
+        self.dtype = data.dtype
 
     def block_until_ready(self):
         """Wait for the data to be computed (as for a jax array)."""
@@ -265,7 +269,7 @@ class CompressedJacobian:
         """Return J * d (columns scaled by d), reusing the buffer of J."""
         data = self._ops["scale"](self.data, jnp.asarray(d))
         self.data = None  # the buffer was donated
-        return CompressedJacobian(self.structure, data)
+        return CompressedJacobian(self.structure, data, local=True)
 
     def todense(self):
         """Dense (dim_f, dim_x) Jacobian, as a jax array (also works under jit)."""
@@ -292,94 +296,98 @@ _OPS_CACHE = weakref.WeakKeyDictionary()
 def _ops(st):  # noqa: C901
     """Jitted operations on the data of a CompressedJacobian, cached per structure.
 
-    The index arrays of the structure are compile time constants of these functions.
+    The data is kept per radial interval: ``X[e]`` holds the rows of the residuals in
+    interval ``e`` and the columns of the variables active there (``local``), so
+    that products and the normal equations are dense matrix operations on small
+    blocks. The index arrays of the structure are compile time constants.
     """
     if st in _OPS_CACHE:
         return _OPS_CACHE[st]
     L, n, nc = st.num_elems, st.num_vars, st.num_colors
     K, b = st.num_blocks, st.block_size
-    row_elem = st.row_elem
+    nrows = st.row_elem.size
     valid = st.colmap >= 0  # (L, num_colors)
-    cols = np.where(valid, st.colmap, 0)
-    ev, cv = np.nonzero(valid)
-    target = st.colmap[ev, cv]
 
-    def expand(v):
-        # value of v for the active variable of every (interval, group)
-        return jnp.where(valid, v[cols], 0.0)
-
-    def segment(X):
-        # sum of the rows of X over each interval
-        return jnp.zeros((L, X.shape[1]), dtype=X.dtype).at[row_elem].add(X)
-
-    def collect(G):
-        # sum (interval, group) values onto the variables they belong to
-        return jnp.zeros(n, dtype=G.dtype).at[target].add(G[ev, cv])
-
-    @jit
-    def matvec(data, v):
-        return jnp.sum(data * expand(v)[row_elem], axis=1)
-
-    @jit
-    def rmatvec(data, u):
-        return collect(segment(data * u[:, None]))
-
-    @jit
-    def column_norms(data):
-        return collect(segment(data**2)) ** 0.5
-
-    @functools.partial(jit, donate_argnums=0)
-    def scale(data, d):
-        return data * expand(d)[row_elem]
-
-    cm = st.colmap[row_elem]  # variable of each (residual, group)
-    rr, gg = np.nonzero(cm >= 0)
-    cc = cm[rr, gg]
-
-    @jit
-    def todense(data):
-        out = jnp.zeros((data.shape[0], n), dtype=data.dtype)
-        return out.at[rr, cc].set(data[rr, gg])
-
-    # For normal_blocks: the residual rows of each interval (padded with an out of
-    # range index), the first block k_e of the variables active in the interval,
-    # and the position of each group's variable in blocks (k_e, k_e + 1) stacked,
-    # or 2*b if the group has no variable there.
-    rmax = max((r.size for r in st.elem_rows), default=0)
-    rows_pad = np.full((L, max(rmax, 1)), row_elem.size, dtype=int)
+    # rows of each interval, padded with an out of range index
+    rmax = max(max((r.size for r in st.elem_rows), default=0), 1)
+    rows_pad = np.full((L, rmax), nrows, dtype=int)
+    # groups active in each interval, their variable (n if padding) and their
+    # position in the blocks (k_e, k_e + 1) stacked (2*b if padding)
+    amax = max(int(valid.sum(axis=1).max()) if L else 0, 1)
+    act_pad = np.zeros((L, amax), dtype=int)
+    var_pad = np.full((L, amax), n, dtype=int)
+    pos_pad = np.full((L, amax), 2 * b, dtype=int)
     k_e = np.zeros(L, dtype=int)
-    pos = np.full((L, nc), 2 * b, dtype=int)
     for e, rows in enumerate(st.elem_rows):
         rows_pad[e, : rows.size] = rows
         act = np.nonzero(valid[e])[0]
         if act.size:
             var = st.colmap[e, act]
+            act_pad[e, : act.size] = act
+            var_pad[e, : act.size] = var
             k_e[e] = st.blk[var].min()
-            pos[e, act] = (st.blk[var] - k_e[e]) * b + st.loc[var]
+            pos_pad[e, : act.size] = (st.blk[var] - k_e[e]) * b + st.loc[var]
+    real_col = var_pad < n
+
+    def take_cols(v):
+        # value of v for every (interval, active column), 0 on padding
+        return jnp.take(v, var_pad, mode="fill", fill_value=0)
+
+    @jit
+    def local(data):
+        X = jnp.take(data, rows_pad, axis=0, mode="fill", fill_value=0)
+        X = jnp.take_along_axis(X, act_pad[:, None, :], axis=2)
+        return jnp.where(real_col[:, None, :], X, 0.0)
+
+    @jit
+    def matvec(X, v):
+        y = jnp.einsum("era,ea->er", X, take_cols(v))
+        return jnp.zeros(nrows, dtype=y.dtype).at[rows_pad].set(y, mode="drop")
+
+    @jit
+    def rmatvec(X, u):
+        ul = jnp.take(u, rows_pad, mode="fill", fill_value=0)
+        g = jnp.einsum("era,er->ea", X, ul)
+        return jnp.zeros(n, dtype=g.dtype).at[var_pad].add(g, mode="drop")
+
+    @jit
+    def column_norms(X):
+        s = jnp.sum(X**2, axis=1)
+        return jnp.zeros(n, dtype=s.dtype).at[var_pad].add(s, mode="drop") ** 0.5
+
+    @functools.partial(jit, donate_argnums=0)
+    def scale(X, d):
+        return X * take_cols(d)[:, None, :]
+
+    @jit
+    def todense(X):
+        out = jnp.zeros((nrows, n), dtype=X.dtype)
+        return out.at[rows_pad[:, :, None], var_pad[:, None, :]].set(X, mode="drop")
+
     pad = np.arange(b)[None, :] >= st.block_sizes[:, None]
     pk, pi = np.nonzero(pad)
 
     @jit
-    def normal_blocks(data):
+    def normal_blocks(X):
         def body(carry, x):
             D, E = carry
-            rows, k, p = x
-            X = jnp.take(data, rows, axis=0, mode="fill", fill_value=0)
-            G = X.T @ X
-            M = jnp.zeros((2 * b, 2 * b), dtype=data.dtype)
+            Xe, k, p = x
+            G = Xe.T @ Xe
+            M = jnp.zeros((2 * b, 2 * b), dtype=X.dtype)
             M = M.at[p[:, None], p[None, :]].add(G, mode="drop")
             D = D.at[k].add(M[:b, :b])
             D = D.at[k + 1].add(M[b:, b:], mode="drop")
             E = E.at[k].add(M[b:, :b])
             return (D, E), None
 
-        D = jnp.zeros((K, b, b), dtype=data.dtype)
-        E = jnp.zeros((K, b, b), dtype=data.dtype)
-        (D, E), _ = scan(body, (D, E), (rows_pad, k_e, pos))
+        D = jnp.zeros((K, b, b), dtype=X.dtype)
+        E = jnp.zeros((K, b, b), dtype=X.dtype)
+        (D, E), _ = scan(body, (D, E), (X, k_e, pos_pad))
         # identity on the padding so the blocks stay positive definite
         return D.at[pk, pi, pi].set(1.0), E
 
     ops = dict(
+        local=local,
         matvec=matvec,
         rmatvec=rmatvec,
         column_norms=column_norms,
@@ -395,59 +403,63 @@ def _ops(st):  # noqa: C901
 def _block_cholesky(D, E, shift):
     """Cholesky factor of a block tridiagonal matrix with ``shift`` on the diagonal.
 
-    Returns the diagonal blocks ``Ld[k]`` (lower triangular) and the sub-diagonal
-    blocks ``Lo[k]`` (block k+1, k) of the factor.
+    Returns the inverses ``Li[k]`` of the diagonal blocks of the factor (lower
+    triangular) and the sub-diagonal blocks ``Lo[k]`` (block k+1, k) of the factor,
+    each as a tuple of per-block arrays. The loop over blocks is unrolled and the
+    blocks are kept as separate arrays, so that solves with the factor never copy
+    a block out of a stacked array (which costs more than the solve itself), and
+    the explicit inverses make the solves matrix-vector products.
     """
-    b = D.shape[1]
-
-    def body(C, x):
-        Dk, Ek, sk = x
-        # C is the sub-diagonal block of the factor to the left of this row
-        Lkk = jnp.linalg.cholesky(Dk + jnp.diag(sk) - C @ C.T)
-        Cn = solve_triangular(Lkk, Ek.T, lower=True).T
-        return Cn, (Lkk, Cn)
-
-    _, (Ld, Lo) = scan(body, jnp.zeros((b, b), dtype=D.dtype), (D, E, shift))
-    return Ld, Lo
+    K, b = D.shape[0], D.shape[1]
+    eye = jnp.eye(b, dtype=D.dtype)
+    Li, Lo = [], []
+    C = None
+    for k in range(K):
+        S = D[k] + jnp.diag(shift[k])
+        if C is not None:
+            S = S - C @ C.T
+        Lkk = jnp.linalg.cholesky(S)
+        Linv = solve_triangular(Lkk, eye, lower=True)
+        C = E[k] @ Linv.T
+        Li.append(Linv)
+        Lo.append(C)
+    return tuple(Li), tuple(Lo)
 
 
 @jit
-def _block_chol_failed(Ld, real):
+def _block_chol_failed(Li, real):
     """Whether a block Cholesky factor is unusable because the matrix was singular.
 
     The factorization returns nan when a pivot is not positive, but a pivot at the
     level of rounding errors completes and gives a useless factor, so both count as
     a failure. Only the pivots of real (not padding) variables are checked.
     """
-    d = jnp.diagonal(Ld, axis1=1, axis2=2)
+    d = 1 / jnp.stack([jnp.diagonal(L) for L in Li])  # pivots of the factor
+    nan = jnp.any(jnp.stack([jnp.any(jnp.isnan(L)) for L in Li]))
     n = jnp.sum(real)
     dmax = jnp.max(jnp.where(real, jnp.abs(d), 0.0))
     dmin = jnp.min(jnp.where(real, d, jnp.inf))
-    tol = n * jnp.finfo(Ld.dtype).eps
-    return jnp.any(jnp.isnan(Ld)) | (dmin**2 <= tol * dmax**2)
+    tol = n * jnp.finfo(d.dtype).eps
+    return nan | jnp.any(jnp.isnan(d)) | (dmin**2 <= tol * dmax**2)
+
+
+def _block_solve_unjitted(Li, Lo, rhs):
+    K = len(Li)
+    y = []
+    for k in range(K):
+        r = rhs[k] if k == 0 else rhs[k] - Lo[k - 1] @ y[-1]
+        y.append(Li[k] @ r)
+    x = [None] * K
+    for k in reversed(range(K)):
+        r = y[k] if k == K - 1 else y[k] - x[k + 1] @ Lo[k]
+        x[k] = r @ Li[k]
+    return jnp.stack(x)
 
 
 @jit
-def _block_solve(Ld, Lo, rhs):
+def _block_solve(Li, Lo, rhs):
     """Solve with the factor from ``_block_cholesky``. ``rhs`` has shape (K, b)."""
-    b = Ld.shape[1]
-    # Lo[k] couples block k+1 to block k: shift so row k sees its left neighbor
-    Lleft = jnp.concatenate([jnp.zeros((1, b, b), dtype=Ld.dtype), Lo[:-1]])
-
-    def fwd(yprev, x):
-        Lkk, C, r = x
-        y = solve_triangular(Lkk, r - C @ yprev, lower=True)
-        return y, y
-
-    _, y = scan(fwd, jnp.zeros(b, dtype=Ld.dtype), (Ld, Lleft, rhs))
-
-    def bwd(xnext, x):
-        Lkk, C, yk = x
-        xk = solve_triangular(Lkk.T, yk - C.T @ xnext, lower=False)
-        return xk, xk
-
-    _, x = scan(bwd, jnp.zeros(b, dtype=Ld.dtype), (Ld, Lo, y), reverse=True)
-    return x
+    return _block_solve_unjitted(Li, Lo, rhs)
 
 
 _PCG_CACHE = weakref.WeakKeyDictionary()
@@ -473,7 +485,7 @@ def _pcg(st):
 
     def apply(Ld, Lo, r):
         rb = jnp.zeros((K, b), dtype=r.dtype).at[blk, loc].set(r)
-        return _block_solve(Ld, Lo, rb)[blk, loc]
+        return _block_solve_unjitted(Ld, Lo, rb)[blk, loc]
 
     @functools.partial(jit, static_argnums=6)
     def pcg(data, Ld, Lo, g, alpha, tol, maxiter):
@@ -518,6 +530,8 @@ def trust_region_step_block(
     max_iter=10,
     cg_tol=1e-10,
     cg_maxiter=50,
+    reuse_ratio=10.0,
+    reuse_maxiter=30,
 ):
     """Solve min_p ||J p + f||^2, ||p|| <= trust_radius, with J.T@J block tridiagonal.
 
@@ -552,6 +566,12 @@ def trust_region_step_block(
         ``cg_tol * norm(J.T@f)``.
     cg_maxiter : int
         Maximum number of conjugate gradient iterations per solve.
+    reuse_ratio : float
+        A factorization of ``J.T@J + s*I`` is reused as the preconditioner for a
+        shift within a factor ``reuse_ratio`` of ``s``.
+    reuse_maxiter : int
+        Conjugate gradient iterations allowed with a reused factorization before a
+        new one is computed.
 
     Returns
     -------
@@ -570,11 +590,15 @@ def trust_region_step_block(
     diag_max = jnp.max(jnp.where(real, jnp.diagonal(D, axis1=1, axis2=2), 0.0))
     delta = 4 * n * jnp.finfo(D.dtype).eps * diag_max
 
-    def solve(alpha):
-        # The factorization is only a preconditioner, so it can use a shift of at
-        # least delta: B + alpha*I can be singular to working precision when alpha
-        # is below delta, and the conjugate gradients make up for the difference.
-        shift = jnp.maximum(alpha, delta)
+    # Factorizations and the alpha=0 step are kept on J, so the steps after a
+    # rejected one (same J, smaller radius) reuse them.
+    cache = J.__dict__.setdefault("_tr_cache", {})
+    if cache.get("blocks") is not D:
+        cache.clear()
+        cache["blocks"] = D
+    pcg = _pcg(st)
+
+    def factor(shift):
         Ld, Lo = _block_cholesky(D, E, jnp.where(real, shift, 0.0))
         for _ in range(3):
             if not bool(_block_chol_failed(Ld, real)):
@@ -582,14 +606,31 @@ def trust_region_step_block(
             # can only happen through rounding errors in D, E
             shift = 100 * shift
             Ld, Lo = _block_cholesky(D, E, jnp.where(real, shift, 0.0))
+        cache["factor"] = (float(shift), Ld, Lo)
+        return Ld, Lo
 
-        def apply(rhs):
-            return st.from_blocks(_block_solve(Ld, Lo, st.to_blocks(rhs)))
+    def solve(alpha):
+        # The factorization is only a preconditioner, so it can use a shift of at
+        # least delta: B + alpha*I can be singular to working precision when alpha
+        # is below delta, and the conjugate gradients make up for the difference.
+        # A factorization with a shift within a factor reuse_ratio of the one
+        # wanted is reused as the preconditioner: the conjugate gradients then take
+        # a few more iterations (each one a product with J and J.T and a solve
+        # with the factor), which costs much less than a new factorization.
+        shift = float(jnp.maximum(alpha, delta))
+        old = cache.get("factor")
+        if old is not None and old[0] / reuse_ratio <= shift <= old[0] * reuse_ratio:
+            _, Ld, Lo = old
+            p, _, res = pcg(J.data, Ld, Lo, g, alpha, cg_tol, reuse_maxiter)
+            if float(res) <= cg_tol:
+                return p, Ld, Lo, True
+        Ld, Lo = factor(shift)
+        p, _, _ = pcg(J.data, Ld, Lo, g, alpha, cg_tol, cg_maxiter)
+        return p, Ld, Lo, False
 
-        p, _, _ = _pcg(st)(J.data, Ld, Lo, g, alpha, cg_tol, cg_maxiter)
-        return p, apply
-
-    p, _ = solve(0.0)
+    if "newton" not in cache:
+        cache["newton"] = solve(0.0)[0]
+    p = cache["newton"]
     if bool(jnp.all(jnp.isfinite(p))) and float(jnp.linalg.norm(p)) <= trust_radius:
         return p, False, 0.0
 
@@ -597,7 +638,7 @@ def trust_region_step_block(
     alpha_lower = 0.0
     alpha = float(np.clip(initial_alpha, alpha_lower, alpha_upper))
     for _ in range(max_iter):
-        p, apply = solve(alpha)
+        p, Ld, Lo, reused = solve(alpha)
         p_norm = float(jnp.linalg.norm(p))
         phi = p_norm - trust_radius
         if phi < 0:
@@ -607,7 +648,11 @@ def trust_region_step_block(
         if abs(phi) <= rtol * trust_radius:
             break
         # ||q||^2 = p.T @ inv(J.T@J + alpha*I) @ p
-        q_norm2 = float(p @ apply(p))
+        if reused:  # the factorization is not the one of this alpha: use CG
+            q = pcg(J.data, Ld, Lo, -p, alpha, 1e-6, reuse_maxiter)[0]
+        else:
+            q = st.from_blocks(_block_solve(Ld, Lo, st.to_blocks(p)))
+        q_norm2 = float(p @ q)
         alpha += p_norm**2 / q_norm2 * phi / trust_radius
         alpha = float(np.clip(alpha, alpha_lower, alpha_upper))
     p = p * (trust_radius / jnp.linalg.norm(p))

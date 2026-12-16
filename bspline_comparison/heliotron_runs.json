@@ -11,5 +11,18 @@
   "solves": 1,
   "steps": 1,
   "nested": true
+ },
+ {
+  "label": "z_cont",
+  "basis": "zernike",
+  "mode": "cont",
+  "L": 24,
+  "modes": 598,
+  "F_norm": 0.00028471178565165587,
+  "total_time_s": 1188.180983543396,
+  "iterations": 715,
+  "solves": 10,
+  "steps": 10,
+  "nested": true
  }
 ]

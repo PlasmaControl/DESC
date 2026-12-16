@@ -1,0 +1,606 @@
+================
+Step 1
+================
+Spectral indexing: fringe
+Spectral resolution (L,M,N)=(12,6,0)
+Node resolution (L,M,N)=(18,9,0)
+Boundary ratio = 0
+Pressure ratio = 0
+Perturbation Order = 2
+Objective: force
+Optimizer: lsq-exact
+================
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 57
+Number of objectives: 110
+
+Starting optimization
+Using method: lsq-exact
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 6.758e-14
+         Total delta_x: 1.951e-01
+         Iterations: 100
+         Function evaluations: 120
+         Jacobian evaluations: 101
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      1.565e-02  -->   6.758e-14, 
+Maximum absolute Force error:                                2.137e+05  -->   7.367e-01 (N)
+Minimum absolute Force error:                                1.460e+01  -->   1.065e-03 (N)
+Average absolute Force error:                                3.271e+04  -->   6.441e-02 (N)
+Maximum absolute Force error:                                1.719e-02  -->   5.925e-08 (normalized)
+Minimum absolute Force error:                                1.174e-06  -->   8.562e-11 (normalized)
+Average absolute Force error:                                2.630e-03  -->   5.180e-09 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+================
+Step 2
+================
+Spectral indexing: fringe
+Spectral resolution (L,M,N)=(24,12,0)
+Node resolution (L,M,N)=(36,18,0)
+Boundary ratio = 0
+Pressure ratio = 0
+Perturbation Order = 2
+Objective: force
+Optimizer: lsq-exact
+================
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 222
+Number of objectives: 380
+
+Starting optimization
+Using method: lsq-exact
+`gtol` condition satisfied. (gtol=1.00e-12)
+         Current function value: 4.507e-22
+         Total delta_x: 6.957e-05
+         Iterations: 12
+         Function evaluations: 36
+         Jacobian evaluations: 13
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      6.124e-14  -->   4.507e-22, 
+Maximum absolute Force error:                                1.078e+00  -->   6.071e-05 (N)
+Minimum absolute Force error:                                1.008e-04  -->   5.796e-09 (N)
+Average absolute Force error:                                6.054e-02  -->   4.619e-06 (N)
+Maximum absolute Force error:                                8.673e-08  -->   4.882e-12 (normalized)
+Minimum absolute Force error:                                8.104e-12  -->   4.662e-16 (normalized)
+Average absolute Force error:                                4.869e-09  -->   3.715e-13 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+================
+Step 3
+================
+Spectral indexing: fringe
+Spectral resolution (L,M,N)=(24,12,0)
+Node resolution (L,M,N)=(36,18,0)
+Boundary ratio = 0
+Pressure ratio = 0
+Perturbation Order = 2
+Objective: force
+Optimizer: lsq-exact
+================
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 222
+Number of objectives: 380
+
+Starting optimization
+Using method: lsq-exact
+`gtol` condition satisfied. (gtol=1.00e-12)
+         Current function value: 4.509e-22
+         Total delta_x: 2.631e-07
+         Iterations: 2
+         Function evaluations: 14
+         Jacobian evaluations: 3
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      4.541e-22  -->   4.509e-22, 
+Maximum absolute Force error:                                6.084e-05  -->   6.068e-05 (N)
+Minimum absolute Force error:                                1.214e-08  -->   3.069e-09 (N)
+Average absolute Force error:                                4.722e-06  -->   4.638e-06 (N)
+Maximum absolute Force error:                                4.893e-12  -->   4.880e-12 (normalized)
+Minimum absolute Force error:                                9.764e-16  -->   2.468e-16 (normalized)
+Average absolute Force error:                                3.797e-13  -->   3.730e-13 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+================
+Step 4
+================
+Spectral indexing: fringe
+Spectral resolution (L,M,N)=(24,12,0)
+Node resolution (L,M,N)=(36,18,0)
+Boundary ratio = 0
+Pressure ratio = 0
+Perturbation Order = 2
+Objective: force
+Optimizer: lsq-exact
+================
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 222
+Number of objectives: 380
+
+Starting optimization
+Using method: lsq-exact
+`gtol` condition satisfied. (gtol=1.00e-12)
+         Current function value: 4.509e-22
+         Total delta_x: 2.126e-07
+         Iterations: 1
+         Function evaluations: 12
+         Jacobian evaluations: 2
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      4.515e-22  -->   4.509e-22, 
+Maximum absolute Force error:                                6.104e-05  -->   6.057e-05 (N)
+Minimum absolute Force error:                                8.867e-09  -->   7.642e-09 (N)
+Average absolute Force error:                                4.665e-06  -->   4.634e-06 (N)
+Maximum absolute Force error:                                4.909e-12  -->   4.871e-12 (normalized)
+Minimum absolute Force error:                                7.132e-16  -->   6.146e-16 (normalized)
+Average absolute Force error:                                3.752e-13  -->   3.727e-13 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+================
+Step 5
+================
+Spectral indexing: fringe
+Spectral resolution (L,M,N)=(24,12,0)
+Node resolution (L,M,N)=(36,18,0)
+Boundary ratio = 0.0
+Pressure ratio = 0.5
+Perturbation Order = 2
+Objective: force
+Optimizer: lsq-exact
+================
+Perturbing equilibrium
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Perturbing p_l
+Factorizing linear constraints
+Computing df
+Factoring df
+Computing d^2f
+||dx||/||x|| =  4.016e-02
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 222
+Number of objectives: 380
+
+Starting optimization
+Using method: lsq-exact
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 4.621e-11
+         Total delta_x: 1.924e-01
+         Iterations: 100
+         Function evaluations: 129
+         Jacobian evaluations: 101
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      2.510e-01  -->   4.621e-11, 
+Maximum absolute Force error:                                5.661e+05  -->   3.232e+01 (N)
+Minimum absolute Force error:                                1.215e+02  -->   1.564e-03 (N)
+Average absolute Force error:                                8.591e+04  -->   1.567e+00 (N)
+Maximum absolute Force error:                                4.553e-02  -->   2.599e-06 (normalized)
+Minimum absolute Force error:                                9.770e-06  -->   1.258e-10 (normalized)
+Average absolute Force error:                                6.909e-03  -->   1.260e-07 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+================
+Step 6
+================
+Spectral indexing: fringe
+Spectral resolution (L,M,N)=(24,12,0)
+Node resolution (L,M,N)=(36,18,0)
+Boundary ratio = 0.0
+Pressure ratio = 1.0
+Perturbation Order = 2
+Objective: force
+Optimizer: lsq-exact
+================
+Perturbing equilibrium
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Perturbing p_l
+Factorizing linear constraints
+Computing df
+Factoring df
+Computing d^2f
+||dx||/||x|| =  3.188e-02
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 222
+Number of objectives: 380
+
+Starting optimization
+Using method: lsq-exact
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 6.919e-11
+         Total delta_x: 1.664e-01
+         Iterations: 100
+         Function evaluations: 130
+         Jacobian evaluations: 101
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      1.234e-02  -->   6.919e-11, 
+Maximum absolute Force error:                                5.866e+05  -->   2.736e+01 (N)
+Minimum absolute Force error:                                1.599e+01  -->   2.004e-02 (N)
+Average absolute Force error:                                2.211e+04  -->   1.713e+00 (N)
+Maximum absolute Force error:                                4.717e-02  -->   2.201e-06 (normalized)
+Minimum absolute Force error:                                1.286e-06  -->   1.611e-09 (normalized)
+Average absolute Force error:                                1.778e-03  -->   1.377e-07 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+================
+Step 7
+================
+Spectral indexing: fringe
+Spectral resolution (L,M,N)=(24,12,3)
+Node resolution (L,M,N)=(36,18,6)
+Boundary ratio = 0.25
+Pressure ratio = 1.0
+Perturbation Order = 2
+Objective: force
+Optimizer: lsq-exact
+================
+Perturbing equilibrium
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Perturbing Rb_lmn, Zb_lmn
+Factorizing linear constraints
+Computing df
+Factoring df
+Computing d^2f
+||dx||/||x|| =  1.599e-02
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 1593
+Number of objectives: 4940
+
+Starting optimization
+Using method: lsq-exact
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 3.577e-10
+         Total delta_x: 6.937e-02
+         Iterations: 100
+         Function evaluations: 108
+         Jacobian evaluations: 101
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      5.736e-03  -->   3.577e-10, 
+Maximum absolute Force error:                                1.519e+06  -->   7.569e+01 (N)
+Minimum absolute Force error:                                2.346e+00  -->   9.023e-04 (N)
+Average absolute Force error:                                1.279e+04  -->   4.532e+00 (N)
+Maximum absolute Force error:                                1.222e-01  -->   6.088e-06 (normalized)
+Minimum absolute Force error:                                1.887e-07  -->   7.257e-11 (normalized)
+Average absolute Force error:                                1.029e-03  -->   3.645e-07 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+================
+Step 8
+================
+Spectral indexing: fringe
+Spectral resolution (L,M,N)=(24,12,3)
+Node resolution (L,M,N)=(36,18,6)
+Boundary ratio = 0.5
+Pressure ratio = 1.0
+Perturbation Order = 2
+Objective: force
+Optimizer: lsq-exact
+================
+Perturbing equilibrium
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Perturbing Rb_lmn, Zb_lmn
+Factorizing linear constraints
+Computing df
+Factoring df
+Computing d^2f
+||dx||/||x|| =  2.102e-02
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 1593
+Number of objectives: 4940
+
+Starting optimization
+Using method: lsq-exact
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 1.518e-09
+         Total delta_x: 7.459e-02
+         Iterations: 100
+         Function evaluations: 134
+         Jacobian evaluations: 101
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      1.656e-02  -->   1.518e-09, 
+Maximum absolute Force error:                                3.479e+06  -->   3.033e+02 (N)
+Minimum absolute Force error:                                9.470e-01  -->   1.667e-03 (N)
+Average absolute Force error:                                2.042e+04  -->   9.306e+00 (N)
+Maximum absolute Force error:                                2.798e-01  -->   2.439e-05 (normalized)
+Minimum absolute Force error:                                7.616e-08  -->   1.341e-10 (normalized)
+Average absolute Force error:                                1.642e-03  -->   7.484e-07 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+================
+Step 9
+================
+Spectral indexing: fringe
+Spectral resolution (L,M,N)=(24,12,3)
+Node resolution (L,M,N)=(36,18,6)
+Boundary ratio = 0.75
+Pressure ratio = 1.0
+Perturbation Order = 2
+Objective: force
+Optimizer: lsq-exact
+================
+Perturbing equilibrium
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Perturbing Rb_lmn, Zb_lmn
+Factorizing linear constraints
+Computing df
+Factoring df
+Computing d^2f
+||dx||/||x|| =  1.478e-02
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 1593
+Number of objectives: 4940
+
+Starting optimization
+Using method: lsq-exact
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 1.149e-08
+         Total delta_x: 6.107e-02
+         Iterations: 100
+         Function evaluations: 130
+         Jacobian evaluations: 101
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      5.053e-03  -->   1.149e-08, 
+Maximum absolute Force error:                                1.560e+06  -->   1.584e+03 (N)
+Minimum absolute Force error:                                2.093e+00  -->   2.005e-03 (N)
+Average absolute Force error:                                1.242e+04  -->   2.496e+01 (N)
+Maximum absolute Force error:                                1.254e-01  -->   1.274e-04 (normalized)
+Minimum absolute Force error:                                1.684e-07  -->   1.613e-10 (normalized)
+Average absolute Force error:                                9.986e-04  -->   2.008e-06 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+================
+Step 10
+================
+Spectral indexing: fringe
+Spectral resolution (L,M,N)=(24,12,3)
+Node resolution (L,M,N)=(36,18,6)
+Boundary ratio = 1.0
+Pressure ratio = 1.0
+Perturbation Order = 2
+Objective: force
+Optimizer: lsq-exact
+================
+Perturbing equilibrium
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Perturbing Rb_lmn, Zb_lmn
+Factorizing linear constraints
+Computing df
+Factoring df
+Computing d^2f
+||dx||/||x|| =  1.106e-02
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 1593
+Number of objectives: 4940
+
+Starting optimization
+Using method: lsq-exact
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 8.959e-08
+         Total delta_x: 5.741e-02
+         Iterations: 100
+         Function evaluations: 124
+         Jacobian evaluations: 101
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      2.063e-03  -->   8.959e-08, 
+Maximum absolute Force error:                                1.248e+06  -->   5.599e+03 (N)
+Minimum absolute Force error:                                5.257e+00  -->   1.887e-03 (N)
+Average absolute Force error:                                7.198e+03  -->   6.350e+01 (N)
+Maximum absolute Force error:                                1.004e-01  -->   4.503e-04 (normalized)
+Minimum absolute Force error:                                4.228e-07  -->   1.517e-10 (normalized)
+Average absolute Force error:                                5.789e-04  -->   5.107e-06 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+====================
+Done
+====================
+{"label": "z_cont", "basis": "zernike", "mode": "cont", "L": 24, "modes": 598, "F_norm": 0.00028471178565165587, "total_time_s": 1188.180983543396, "iterations": 715, "solves": 10, "steps": 10, "nested": true}

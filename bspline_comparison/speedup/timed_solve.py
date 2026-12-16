@@ -1,6 +1,7 @@
 """Short instrumented spline solve: time per part of each iteration.
 Usage: python timed_solve.py NAME degree L nq cut maxiter [init=stock] [pst=0,1] [stage=..]"""
-import sys, time, json, warnings, collections; warnings.filterwarnings("ignore")
+import sys, time, json, warnings, collections
+if "warn=1" not in sys.argv: warnings.filterwarnings("ignore")
 import numpy as np, jax, desc.examples
 from desc.equilibrium import Equilibrium
 from desc.grid import LinearGrid
@@ -38,12 +39,16 @@ else:
  eq=Equilibrium(L=Ls, L_grid=nq*Ls, radial_basis="bspline", spline_degree=p, spline_axis_power="full", spline_radial_cut=cut,
   Psi=ref.Psi, NFP=ref.NFP, sym=ref.sym, M=ref.M, N=ref.N, M_grid=ref.M_grid, N_grid=ref.N_grid, surface=ref.surface.copy(),
   pressure=ref.pressure, iota=ref.iota, current=ref.current, ensure_nested=False)
-if opts.get("init","stock")=="stock":
+if opts.get("init","stock").endswith(".h5"):
+    import desc.io; e0=desc.io.load(opts["init"]); eq.R_lmn=e0.R_lmn; eq.Z_lmn=e0.Z_lmn; eq.L_lmn=e0.L_lmn; eq.axis=eq.get_axis()
+elif opts.get("init","stock")=="stock":
     igrid=LinearGrid(rho=np.linspace(0,1,6*Ls+12)[1:], M=2*ref.M, N=2*ref.N, NFP=ref.NFP)
     zd=ref.compute(["R","Z","lambda"], grid=igrid); eq.set_initial_guess(igrid, zd["R"], zd["Z"], zd["lambda"]); eq.axis=eq.get_axis()
 stages=[float(v) for v in opts.get("pst","1").split(",")]
 t_all=0; nit=0
 for k, ps in enumerate(stages):
+    if k: 
+        import gc; del obj, res; gc.collect(); jax.clear_caches(); gc.collect()
     pres=ref.pressure.copy(); pres.params=np.asarray(ref.pressure.params)*ps; eq.pressure=pres
     obj=ObjectiveFunction(ForceBalance(eq), jac_chunk_size=600); obj.build(verbose=0)
     T.clear(); C.clear()
@@ -52,6 +57,7 @@ for k, ps in enumerate(stages):
         maxiter=maxiter if k==len(stages)-1 else int(opts.get("stage",25)), verbose=int(opts.get("verbose",1)),
         options={"tr_method":"qr" if zern else "banded"})
     dt=time.time()-t0; t_all+=dt; nit+=int(res["nit"])
+    if "save" in opts: eq.save(opts["save"].replace(".h5", f"_stage{k}.h5"))
     print(json.dumps(dict(stage=ps, time=dt, nit=int(res["nit"]), nfev=int(res["nfev"]), cost=float(res["cost"]),
         parts={k_: round(v,2) for k_,v in T.items()}, counts=dict(C))), flush=True)
 from desc.grid import QuadratureGrid

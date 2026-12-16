@@ -16,3 +16,37 @@ Number of objectives: 18434
 
 Starting optimization
 Using method: lsq-exact
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 9.071e-11
+         Total delta_x: 1.325e+00
+         Iterations: 100
+         Function evaluations: 120
+         Jacobian evaluations: 101
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      1.871e-02  -->   9.071e-11, 
+Maximum absolute Force error:                                2.177e+05  -->   1.224e+01 (N)
+Minimum absolute Force error:                                8.003e-01  -->   3.479e-05 (N)
+Average absolute Force error:                                3.226e+04  -->   1.878e+00 (N)
+Maximum absolute Force error:                                1.751e-02  -->   9.847e-07 (normalized)
+Minimum absolute Force error:                                6.436e-08  -->   2.798e-12 (normalized)
+Average absolute Force error:                                2.595e-03  -->   1.511e-07 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+Traceback (most recent call last):
+  File "/home/claude/desc/bspline_comparison/heliotron.py", line 125, in <module>
+    fam = EquilibriaFamily([eq0])
+  File "/home/claude/desc/desc/equilibrium/equilibrium.py", line 2803, in __init__
+    Equilibrium(
+    ~~~~~~~~~~~^
+        **inp, ensure_nested=ensure_nested_bool, check_kwargs=False
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+TypeError: desc.equilibrium.equilibrium.Equilibrium() argument after ** must be a mapping, not Equilibrium

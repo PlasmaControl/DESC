@@ -24,6 +24,7 @@ from .utils import (
     compute_jac_scale,
     print_header_nonlinear,
     print_iteration_nonlinear,
+    scale_columns,
     solve_triangular_regularized,
 )
 
@@ -138,7 +139,9 @@ def lsqtr(  # noqa: C901
           Cholesky factorizations (generally 2-3), while ``"svd"`` uses one singular
           value decomposition. ``"cho"`` is generally the fastest for large systems,
           especially on GPU, but may be less accurate for badly scaled systems.
-          ``"svd"`` is the most accurate but significantly slower. Default ``"qr"``.
+          ``"svd"`` is the most accurate but significantly slower. If the Jacobian
+          can become rank-deficient due to the bounds, ``"svd"`` is recommended and
+          the default, otherwise the default is ``"qr"``.
         - ``"scaled_termination"`` : Whether to evaluate termination criteria for
           ``xtol`` and ``gtol`` in scaled / normalized units (default) or base units.
 
@@ -183,7 +186,8 @@ def lsqtr(  # noqa: C901
     # jax.pure_callback and gets stuck due to async dispatch
     J = jac(x, *args).block_until_ready()
     njev += 1
-    g = jnp.dot(J.T, f)
+    # g is J.T@f and this is equal to f@J for 1D f
+    g = jnp.dot(f, J)
 
     maxiter = setdefault(maxiter, n * 100)
     max_nfev = options.pop("max_nfev", 5 * maxiter + 1)
@@ -203,13 +207,11 @@ def lsqtr(  # noqa: C901
     diag_h = g * dv * scale
 
     g_h = g * d
-    # TODO: place this function under JIT to use in-place operation (#1669)
-    J *= d
 
-    # we don't need unscaled J anymore, so we overwrite
-    # it with J_h = J * d to avoid carrying so many J-sized matrices
-    # in memory, which can be large
-    J_h = J
+    # we don't need unscaled J anymore, so we overwrite it with J_h = J * d to avoid
+    # carrying so many J-sized matrices in memory, which can be large. The buffer is
+    # donated so the scaling doesn't allocate a second copy of J.
+    J_h = scale_columns(J, d)
     del J
     g_norm = jnp.linalg.norm(
         (g * v * scale if scaled_termination else g * v), ord=jnp.inf
@@ -286,7 +288,7 @@ def lsqtr(  # noqa: C901
     if g_norm < gtol:
         success, message = True, STATUS_MESSAGES["gtol"]
 
-    alpha = jnp.float64(0.0)  # "Levenberg-Marquardt" parameter
+    alpha = jnp.float64(1e-6)  # "Levenberg-Marquardt" parameter
 
     while iteration < maxiter and success is None:
 
@@ -396,6 +398,14 @@ def lsqtr(  # noqa: C901
                 dx_total=jnp.linalg.norm(x - x0),
                 max_dx=max_dx,
             )
+            if success is None and actual_reduction <= 0:
+                # if rejected step already within xtol, stop instead of shrinking the
+                # trust region. A smaller trust radius cannot find a larger step
+                dx_norm = step_h_norm if scaled_termination else step_norm
+                if dx_norm < xtol * (xtol + x_norm):
+                    success = True
+                    message = STATUS_MESSAGES["success"] + "\n"
+                    message += STATUS_MESSAGES["xtol"] + f" ({xtol=:.2e})"
             if success is not None:
                 break
 
@@ -405,9 +415,18 @@ def lsqtr(  # noqa: C901
             allx.append(x)
             f = f_new
             cost = cost_new
+            # Delete old arrays before computing new one
+            # otherwise the peak is bigger by J-sized arrays
+            del J_h, J_a
+            if tr_method == "svd":
+                del U, s, Vt
+            elif tr_method == "cho":
+                del B_h
+            elif tr_method == "qr":
+                del R
             J = jac(x, *args)
             njev += 1
-            g = jnp.dot(J.T, f)
+            g = jnp.dot(f, J)
 
             if jac_scale:
                 scale, scale_inv = compute_jac_scale(J, scale_inv)
@@ -418,11 +437,7 @@ def lsqtr(  # noqa: C901
             diag_h = g * dv * scale
 
             g_h = g * d
-            J *= d
-            # we don't need unscaled J anymore this iteration, so we overwrite
-            # it with J_h = J * d to avoid carrying so many J-sized matrices
-            # in memory, which can be large
-            J_h = J
+            J_h = scale_columns(J, d)
             del J
             x_norm = jnp.linalg.norm(
                 ((x * scale_inv) if scaled_termination else x), ord=2
@@ -451,6 +466,9 @@ def lsqtr(  # noqa: C901
     if (iteration == maxiter) and success is None:
         success, message = False, STATUS_MESSAGES["maxiter"]
     active_mask = find_active_constraints(x, lb, ub, rtol=xtol)
+    # after overwriting J_h with J*d, we have to revert back and store the
+    # unscaled version
+    J_h = scale_columns(J_h, 1 / d)
     result = OptimizeResult(
         x=x,
         success=success,
@@ -458,7 +476,7 @@ def lsqtr(  # noqa: C901
         fun=f,
         grad=g,
         v=v,
-        jac=J_h * 1 / d,  # after overwriting J_h, we have to revert back
+        jac=J_h,
         optimality=g_norm,
         nfev=nfev,
         njev=njev,

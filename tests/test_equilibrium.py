@@ -678,3 +678,10 @@ def test_eq_compute_magnetic_field():
     )
     np.testing.assert_equal(R_bounds, field.R_bounds)
     np.testing.assert_equal(Z_bounds, field.Z_bounds)
+
+
+@pytest.mark.unit
+def test_solve_continuation_verbose_0():
+    """Test EquilibriaFamily.solve_continuation with verbose=0."""
+    fam = EquilibriaFamily(Equilibrium())
+    fam.solve_continuation(verbose=0, maxiter=1)

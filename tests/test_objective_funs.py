@@ -46,6 +46,8 @@ from desc.objectives import (
     BallooningStability,
     BootstrapRedlConsistency,
     BoundaryError,
+    BoundaryRSelfConsistency,
+    BoundaryZSelfConsistency,
     BScaleLength,
     CoilArclengthVariance,
     CoilCurrentLength,
@@ -73,6 +75,7 @@ from desc.objectives import (
     MeanCurvature,
     MercierStability,
     MirrorRatio,
+    NeutronWallLoading,
     ObjectiveFromUser,
     ObjectiveFunction,
     Omnigenity,
@@ -141,6 +144,31 @@ class TestObjectiveFunction:
         test("sqrt(g)", Equilibrium())
         test("current", Equilibrium(iota=PowerSeriesProfile(0)), None, True)
         test("iota", Equilibrium(current=PowerSeriesProfile(0)), None, True)
+
+    @pytest.mark.unit
+    def test_generic_theta_zeta_only(self):
+        """Test GenericObjective for quantities that only depend on theta or zeta."""
+        eq = get("HELIOTRON")
+        grid = LinearGrid(L=2, M=eq.M_grid, N=4, NFP=eq.NFP)
+        for f, label in [
+            ("theta", "poloidal"),
+            ("zeta", "zeta"),
+            ("A(z)", "zeta"),
+            ("perimeter(z)", "zeta"),
+        ]:
+            obj = GenericObjective(f, thing=eq, grid=grid)
+            obj.build()
+            val = grid.compress(eq.compute(f, grid=grid)[f], surface_label=label)
+            assert obj.dim_f == getattr(grid, f"num_{label}")
+            np.testing.assert_allclose(obj.compute(eq.params_dict), val)
+
+        # one target per unique zeta is accepted
+        target = grid.compress(grid.nodes[:, 2], surface_label="zeta")
+        obj = GenericObjective("zeta", thing=eq, grid=grid, target=target)
+        obj.build()
+        np.testing.assert_allclose(
+            obj.compute_scaled_error(eq.params_dict), 0, atol=1e-14
+        )
 
     @pytest.mark.unit
     def test_objective_from_user(self):
@@ -496,6 +524,77 @@ class TestObjectiveFunction:
         test(Equilibrium(current=PowerSeriesProfile(0)))
 
     @pytest.mark.unit
+    def test_qs_hat_modes(self):
+        """Test the dimensionless "hat" modes of the QS objectives."""
+        eq = get("HELIOTRON")
+        eq.change_resolution(M=6, M_grid=12, N=2, N_grid=4)
+        helicity = (1, eq.NFP)
+        rho = np.array([0.6, 1.0])
+        grid = LinearGrid(M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP, rho=rho)
+
+        booz = {"helicity": helicity, "M_booz": eq.M, "N_booz": eq.N}
+        objs = {
+            "fb": QuasisymmetryBoozer(eq=eq, grid=grid, scale_invariant=False, **booz),
+            "fb_hat": QuasisymmetryBoozer(
+                eq=eq, grid=grid, scale_invariant=True, **booz
+            ),
+            "fc_hat": QuasisymmetryTwoTerm(
+                eq=eq, grid=grid, helicity=helicity, scale_invariant=True
+            ),
+            "ft_hat": QuasisymmetryTripleProduct(
+                eq=eq, grid=grid, scale_invariant=True
+            ),
+        }
+        f = {}
+        for mode, obj in objs.items():
+            obj.build()
+            if mode.endswith("_hat"):
+                assert obj._units == "(dimensionless)"
+                assert obj.normalization == 1
+            assert obj.compute_scaled_error(*obj.xs(eq)).size == obj.dim_f
+            f[mode] = obj.compute_unscaled(*obj.xs(eq))
+            assert np.all(np.isfinite(f[mode]))
+
+        # on each surface this is the ratio of the norm of the symmetry breaking
+        # harmonics to the norm of all the harmonics, so it is between 0 and 1
+        ratio = np.linalg.norm(f["fb_hat"].reshape((rho.size, -1)), axis=-1)
+        assert np.all(ratio > 0) and np.all(ratio < 1)
+
+    @pytest.mark.unit
+    def test_qs_hat_modes_field_strength_invariance(self):
+        """Test that the QS "hat" modes are invariant to the field strength."""
+        # has an iota profile, so |B| is proportional to Psi
+        eq1 = get("HELIOTRON")
+        eq1.change_resolution(M=6, M_grid=12, N=2, N_grid=4)
+        eq2 = eq1.copy()
+        eq2.Psi = 2 * eq1.Psi
+        helicity = (1, eq1.NFP)
+        grid = LinearGrid(M=eq1.M_grid, N=eq1.N_grid, NFP=eq1.NFP, rho=np.array([0.6]))
+
+        def test(obj, mode, ratio, **kwargs):
+            obj1 = obj(
+                eq=eq1, grid=grid, scale_invariant=mode, normalize=False, **kwargs
+            )
+            obj2 = obj(
+                eq=eq2, grid=grid, scale_invariant=mode, normalize=False, **kwargs
+            )
+            obj1.build()
+            obj2.build()
+            f1 = ratio * obj1.compute_scaled_error(*obj1.xs(eq1))
+            f2 = obj2.compute_scaled_error(*obj2.xs(eq2))
+            atol = 1e-10 * np.max(np.abs(f1))
+            np.testing.assert_allclose(f2, f1, rtol=1e-10, atol=atol)
+
+        # scale variant quantities scale as |B|^n, others are invariant
+        booz = {"helicity": helicity, "M_booz": eq1.M, "N_booz": eq1.N}
+        test(QuasisymmetryBoozer, False, 2, **booz)
+        test(QuasisymmetryBoozer, True, 1, **booz)
+        test(QuasisymmetryTwoTerm, False, 2**3, helicity=helicity)
+        test(QuasisymmetryTwoTerm, True, 1, helicity=helicity)
+        test(QuasisymmetryTripleProduct, False, 2**4)
+        test(QuasisymmetryTripleProduct, True, 1)
+
+    @pytest.mark.unit
     def test_isodynamicity(self):
         """Test calculation of isodynamicity metric."""
 
@@ -609,6 +708,86 @@ class TestObjectiveFunction:
         np.testing.assert_allclose(f[:n], 0, atol=1e-4)
         # next n should be B^2 errors
         np.testing.assert_allclose(f[n : 2 * n], 0, atol=5e-2)
+
+    @pytest.mark.unit
+    def test_boundary_error_things_fixed(self):
+        """Test BoundaryError for eq_fixed/field_fixed combos."""
+        eq = Equilibrium(L=3, M=3, N=3, Psi=np.pi)
+        eq.surface = FourierCurrentPotentialField.from_surface(
+            eq.surface, M_Phi=eq.M, N_Phi=eq.N
+        )
+        eq.solve()
+
+        coil = FourierXYZCoil(5e5)
+        coilset = CoilSet.linspaced_angular(coil, n=100, check_intersection=False)
+        field = [coilset, ToroidalMagneticField(B0=0, R0=1)]
+
+        def test(eq_fixed=False, field_fixed=False):
+            obj = BoundaryError(eq, field, eq_fixed=eq_fixed, field_fixed=field_fixed)
+            obj.build()
+            f = obj.compute_scaled_error(*obj.xs())
+            n = len(f) // 3
+            # first n should be B*n errors
+            np.testing.assert_allclose(f[:n], 0, atol=1e-4)
+            # next n should be B^2 errors
+            np.testing.assert_allclose(f[n : 2 * n], 0, atol=5e-2)
+            # last n should be K errors
+            np.testing.assert_allclose(f[2 * n :], 0, atol=3e-2)
+
+        test(eq_fixed=False, field_fixed=False)
+        test(eq_fixed=True)
+        test(field_fixed=True)
+
+        with pytest.raises(ValueError, match="At least one"):
+            BoundaryError(eq, field, eq_fixed=True, field_fixed=True)
+
+    @pytest.mark.unit
+    def test_boundary_error_sheet_current_derivative(self):
+        """Test BoundaryError derivative through surface with sheet current."""
+        # ProximalProjection differentiates with Rb_lmn, Zb_lmn held fixed, so the
+        # derivative along R_lmn, Z_lmn alone must include the sheet moving with
+        # the boundary.
+        eq = Equilibrium(L=3, M=3, N=1, Psi=np.pi)
+        eq.surface = FourierCurrentPotentialField.from_surface(
+            eq.surface, M_Phi=2, N_Phi=1, G=-2.5e7
+        )
+        rng = np.random.default_rng(0)
+        eq.surface.Phi_mn = 1e6 * rng.standard_normal(eq.surface.Phi_mn.size)
+        field = ToroidalMagneticField(B0=1, R0=10)
+        obj = ObjectiveFunction(BoundaryError(eq, field, field_fixed=True))
+        obj.build(verbose=0)
+        self_consistency = ObjectiveFunction(
+            (BoundaryRSelfConsistency(eq=eq), BoundaryZSelfConsistency(eq=eq))
+        )
+        self_consistency.build(verbose=0)
+
+        x = obj.x(eq)
+        idx = eq.x_idx
+        # move R_lmn, Z_lmn with Rb_lmn, Zb_lmn fixed, as in proximal
+        dx = jnp.zeros_like(x)
+        dx = dx.at[idx["R_lmn"]].set(1e-2 * rng.standard_normal(idx["R_lmn"].size))
+        dx = dx.at[idx["Z_lmn"]].set(1e-2 * rng.standard_normal(idx["Z_lmn"].size))
+        # move Rb_lmn, Zb_lmn to stay consistent with R_lmn, Z_lmn at rho=1
+        dxb = jnp.zeros_like(x)
+        dxb = dxb.at[jnp.concatenate([idx["Rb_lmn"], idx["Zb_lmn"]])].set(
+            self_consistency.jvp_unscaled((dx,), x)
+        )
+        np.testing.assert_allclose(
+            self_consistency.jvp_unscaled((dx + dxb,), x), 0, atol=1e-14
+        )
+
+        # BoundaryError should not read Rb_lmn, Zb_lmn at all
+        np.testing.assert_allclose(obj.jvp_scaled_error((dxb,), x), 0, atol=1e-12)
+
+        # derivative along R_lmn, Z_lmn alone should match a central difference
+        # that moves the whole boundary consistently
+        h = 1e-4
+        df = obj.jvp_scaled_error((dx,), x)
+        df_fd = (
+            obj.compute_scaled_error(x + h * (dx + dxb))
+            - obj.compute_scaled_error(x - h * (dx + dxb))
+        ) / (2 * h)
+        np.testing.assert_allclose(df, df_fd, rtol=1e-5, atol=1e-6 * np.abs(df).max())
 
     @pytest.mark.unit
     def test_boundary_error_vacuum(self):
@@ -1726,6 +1905,7 @@ class TestObjectiveFunction:
         # one way and half going the other way
         coilset = CoilSet.from_symmetry(coil, NFP=5, sym=True, check_intersection=False)
         coil2 = FourierRZCoil()
+
         # add a coil along the axis that links all the other coils
         coilset2 = MixedCoilSet(coilset, coil2, check_intersection=False)
 
@@ -1736,6 +1916,17 @@ class TestObjectiveFunction:
         # while the axis links all 10 modular coils
         expected = np.array([1] * 10 + [10])
         np.testing.assert_allclose(out, expected, rtol=1e-3)
+
+        # produce a coilset of non-planar coils with nonzero writhe
+        coil3 = FourierXYZCoil(
+            X_n=[0, 0.5, 5, 1, 0], Y_n=[0, 0, 0, 0, 0.5], Z_n=[0, -1, 0, 0, 1]
+        )
+        coilset3 = CoilSet.from_symmetry(coil3, NFP=5, check_intersection=False)
+        obj = CoilSetLinkingNumber(coilset3)
+        obj.build()
+        out = obj.compute_scaled_error(coilset3.params_dict)
+        expected = np.array([0] * 5)
+        np.testing.assert_allclose(out, expected, atol=1e-12)
 
     @pytest.mark.unit
     def test_signed_plasma_vessel_distance(self):
@@ -2080,59 +2271,33 @@ class TestObjectiveFunction:
         test(field, grid, "sqrt(Phi)")
 
     @pytest.mark.unit
-    @pytest.mark.parametrize("use_bounce1d", [False, True])
-    def test_objective_against_compute_bounce(self, use_bounce1d):
+    def test_objective_against_compute_bounce(self):
         """Test objectives are built properly."""
         eq = get("W7-X")
         rho = np.linspace(0.1, 1, 3)
-        obj_grid = LinearGrid(
-            rho=rho, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP, sym=use_bounce1d and eq.sym
-        )
+        obj_grid = LinearGrid(rho=rho, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP, sym=False)
         X = 16
         Y = 32
-        num_transit = 4
+        field_period_transits = 20
         opts = dict(
-            Y_B=64,
-            num_transit=num_transit,
-            num_well=15 * num_transit,
+            Y_B=13,
+            field_period_transits=field_period_transits,
+            num_well=3 * field_period_transits,
             num_quad=16,
             num_pitch=10,
         )
         names = ["effective ripple", "Gamma_c"]
-        if use_bounce1d:
-            names = ["old " + n for n in names]
-            angle = None
-            alpha = np.array([0.0])
-            zeta = np.linspace(0, num_transit * 2 * np.pi, num_transit * opts["Y_B"])
-            grid = Grid.create_meshgrid([rho, alpha, zeta], coordinates="raz")
-        else:
-            angle = Bounce2D.angle(eq, X, Y, rho)
-            grid = obj_grid
+        angle = Bounce2D.angle(eq, X, Y, rho)
+        grid = obj_grid
 
         data = eq.compute(names, grid, angle=angle, **opts)
-        obj = EffectiveRipple(
-            eq,
-            grid=obj_grid,
-            nufft_eps=1e-6,
-            use_bounce1d=use_bounce1d,
-            X=X,
-            Y=Y,
-            **opts,
-        )
+        obj = EffectiveRipple(eq, grid=obj_grid, nufft_eps=1e-6, X=X, Y=Y, **opts)
         obj.build()
         assert obj._hyperparam["num_well"] == opts["num_well"]
         np.testing.assert_allclose(
             obj.compute(eq.params_dict), grid.compress(data[names[0]])
         )
-        obj = GammaC(
-            eq,
-            grid=obj_grid,
-            nufft_eps=1e-7,
-            use_bounce1d=use_bounce1d,
-            X=X,
-            Y=Y,
-            **opts,
-        )
+        obj = GammaC(eq, grid=obj_grid, nufft_eps=1e-7, X=X, Y=Y, **opts)
         obj.build()
         assert obj._hyperparam["num_well"] == opts["num_well"]
         np.testing.assert_allclose(
@@ -2205,6 +2370,69 @@ class TestObjectiveFunction:
         np.testing.assert_allclose(p0_out, p1_out)
         np.testing.assert_allclose(p0_in, p1_in)
         np.testing.assert_allclose(q0, q1)
+
+    @pytest.mark.unit
+    def test_neutron_wall_loading_reactor_QA(self):
+        """Test NeutronWallLoading on the reactor_QA example."""
+        eq = get("reactor_QA")
+        offset = 0.1
+
+        source_grid = QuadratureGrid(L=eq.L_grid, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP)
+        surface_grid = LinearGrid(
+            rho=1.0,
+            M=eq.M_grid,
+            N=eq.N_grid,
+            NFP=eq.NFP,
+            sym=False,
+            endpoint=True,
+        )
+
+        obj = NeutronWallLoading(
+            eq=eq,
+            offset=offset,
+            source_grid=source_grid,
+            surface_grid=surface_grid,
+        )
+        obj.build(use_jit=False, verbose=0)
+        nwl = np.asarray(obj.compute(*obj.xs(eq)))
+
+        # check that NWL has the right shape and is non-negative
+        assert nwl.shape == (surface_grid.num_nodes,)
+        assert np.all(nwl >= -1e-12)
+
+        # DT neutrons carry about 80% of the total fusion energy, so the
+        # surface-area-weighted mean NWL should approximately match 0.8 * P_fusion / S.
+        wall = eq.surface.constant_offset_surface(offset, grid=surface_grid)
+        wall_data = wall.compute(["S", "|e_theta x e_zeta|"], grid=surface_grid)
+        wall_area = float(wall_data["S"])
+        wall_weights = np.asarray(wall_data["|e_theta x e_zeta|"]) * np.asarray(
+            surface_grid.weights
+        )
+        fusion_power = float(
+            eq.compute("P_fusion", grid=source_grid, fuel="DT")["P_fusion"]
+        )
+        avg_nwl_from_power = 0.8 * fusion_power / wall_area * 1e-6
+        weighted_mean_nwl = float(np.sum(nwl * wall_weights) / np.sum(wall_weights))
+
+        np.testing.assert_allclose(weighted_mean_nwl, avg_nwl_from_power, rtol=0.12)
+
+        # For fixed temperature, geometry, and fuel mix, the DT fusion rate scales like
+        # n_D * n_T. Doubling the density doubles both species densities, so both the
+        # fusion power and the local neutron wall loading should increase by scale**2.
+        scale = 2.0
+        eq_scaled = eq.copy()
+        eq_scaled.electron_density.params = eq_scaled.electron_density.params * scale
+
+        obj_scaled = NeutronWallLoading(
+            eq=eq_scaled,
+            offset=offset,
+            source_grid=source_grid,
+            surface_grid=surface_grid,
+        )
+        obj_scaled.build(use_jit=False, verbose=0)
+        nwl_scaled = np.asarray(obj_scaled.compute(*obj_scaled.xs(eq_scaled)))
+
+        np.testing.assert_allclose(nwl_scaled, nwl * scale**2, rtol=1e-5, atol=1e-12)
 
     @pytest.mark.unit
     def test_things_per_objective_idx(self):
@@ -2314,7 +2542,8 @@ def test_derivative_modes():
         jac_chunk_size="auto",
         use_jit=False,
     )
-    obj1.build()
+    with pytest.warns(UserWarning, match="batched"):
+        obj1.build()
     obj2.build()
     # check that default size works for blocked
     assert obj2.objectives[0]._jac_chunk_size == 2
@@ -2322,7 +2551,8 @@ def test_derivative_modes():
     assert obj2.objectives[2]._jac_chunk_size is None
     # hard to say what size auto will give, just check it is >0
     assert obj1._jac_chunk_size > 0
-    obj3.build()
+    with pytest.warns(UserWarning, match="batched"):
+        obj3.build()
     x = obj1.x(eq, surf)
     v = jnp.ones_like(x)
     g1 = obj1.grad(x)
@@ -3278,8 +3508,8 @@ def _reduced_resolution_objective(eq, objective, **kwargs):
     if objective in {EffectiveRipple, GammaC}:
         kwargs["X"] = 16
         kwargs["Y"] = 24
-        kwargs["num_transit"] = 4
-        kwargs["num_well"] = 15 * kwargs["num_transit"]
+        kwargs["field_period_transits"] = 10
+        kwargs["num_well"] = 15 * kwargs["field_period_transits"] // eq.NFP
         kwargs["num_pitch"] = 24
         kwargs["num_quad"] = 16
     return objective(eq=eq, **kwargs)
@@ -3314,6 +3544,7 @@ class TestComputeScalarResolution:
         GenericObjective,
         HeatingPowerISS04,
         LinkingCurrentConsistency,
+        NeutronWallLoading,
         Omnigenity,
         PlasmaCoilSetDistanceBound,
         PlasmaCoilSetMinDistance,
@@ -3425,6 +3656,39 @@ class TestComputeScalarResolution:
             obj.build(verbose=0)
             f[i] = obj.compute_scalar(obj.x())
         np.testing.assert_allclose(f, f[-1], rtol=5e-2)
+
+    @pytest.mark.regression
+    def test_compute_scalar_resolution_neutron_wall_loading(self):
+        """NeutronWallLoading."""
+        eq = get("reactor_QA")
+        f = np.zeros(4, dtype=float)
+        for i, res in enumerate([0.75, 1.0, 1.25, 1.5]):
+            source_grid = QuadratureGrid(
+                L=max(2, int(round(eq.L_grid * res))),
+                M=max(2, int(round(eq.M_grid * res))),
+                N=max(1, int(round(eq.N_grid * res))),
+                NFP=eq.NFP,
+            )
+            surface_grid = LinearGrid(
+                rho=1.0,
+                M=max(2, int(round(eq.M_grid * res))),
+                N=max(1, int(round(eq.N_grid * res))),
+                NFP=eq.NFP,
+                sym=False,
+                endpoint=True,
+            )
+            obj = ObjectiveFunction(
+                NeutronWallLoading(
+                    eq=eq,
+                    offset=0.1,
+                    source_grid=source_grid,
+                    surface_grid=surface_grid,
+                ),
+                use_jit=False,
+            )
+            obj.build(verbose=0)
+            f[i] = obj.compute_scalar(obj.x())
+        np.testing.assert_allclose(f, f[-1], rtol=6e-2)
 
     @pytest.mark.regression
     def test_compute_scalar_resolution_boundary_error(self):
@@ -3775,11 +4039,15 @@ class TestComputeScalarResolution:
         f = np.zeros_like(self.res_array, dtype=float)
         for i, res in enumerate(self.res_array):
             obj = ObjectiveFunction(
-                objective(coilset, grid=LinearGrid(N=int(5 + 3 * res))),
+                objective(coilset, grid=LinearGrid(N=int(5 + 3 * res)), target=1),
                 use_jit=False,
             )
             obj.build(verbose=0)
             f[i] = obj.compute_scalar(obj.x())
+
+        # verify obj.compute_scalar is not zero, so the resolution test is meaningful
+        assert not np.isclose(f[-1], 0, atol=1e-8)
+
         np.testing.assert_allclose(f, f[-1], rtol=1e-2, atol=1e-12)
 
     @pytest.mark.unit
@@ -3836,6 +4104,7 @@ class TestObjectiveNaNGrad:
         GammaC,
         HeatingPowerISS04,
         LinkingCurrentConsistency,
+        NeutronWallLoading,
         Omnigenity,
         PlasmaCoilSetDistanceBound,
         PlasmaCoilSetMinDistance,
@@ -3959,6 +4228,39 @@ class TestObjectiveNaNGrad:
         assert not np.any(np.isnan(g)), "heating power"
 
     @pytest.mark.unit
+    def test_objective_no_nangrad_neutron_wall_loading(self):
+        """NeutronWallLoading."""
+        # Using half the resolution to speed up testing.
+        eq = get("reactor_QA")
+        source_grid = QuadratureGrid(
+            L=max(2, eq.L_grid // 2),
+            M=max(2, eq.M_grid // 2),
+            N=max(1, eq.N_grid // 2),
+            NFP=eq.NFP,
+        )
+        surface_grid = LinearGrid(
+            rho=1.0,
+            M=max(2, eq.M_grid // 2),
+            N=max(1, eq.N_grid // 2),
+            NFP=eq.NFP,
+            sym=False,
+            endpoint=True,
+        )
+        obj = ObjectiveFunction(
+            NeutronWallLoading(
+                eq=eq,
+                offset=0.1,
+                source_grid=source_grid,
+                surface_grid=surface_grid,
+                deriv_mode="rev",
+            ),
+            use_jit=False,
+        )
+        obj.build()
+        g = obj.grad(obj.x())
+        assert not np.any(np.isnan(g)), "neutron wall loading"
+
+    @pytest.mark.unit
     def test_objective_no_nangrad_boundary_error(self):
         """BoundaryError."""
         with pytest.warns(UserWarning):
@@ -4077,7 +4379,12 @@ class TestObjectiveNaNGrad:
         test([0, 0, -1])  # antiparallel
         test([0, 1e-4, 1])  # nearly parallel
         test([0, 1e-4, -1])  # nearly antiparallel
-
+        test([0, 1e-6, 1])  # nearly parallel
+        test([0, 1e-6, -1])  # nearly antiparallel
+        test([0, 1e-8, 1])  # nearly parallel
+        test([0, 1e-8, -1])  # nearly antiparallel
+        test([0, 1e-12, 1])  # nearly parallel
+        test([0, 1e-12, -1])  # nearly antiparallel
         # have use_jit=True here to check that runs correctly with spline
         # coils, see PR #1656
         obj = ObjectiveFunction(SurfaceQuadraticFlux(surf, ext_field), use_jit=True)
@@ -4162,17 +4469,18 @@ class TestObjectiveNaNGrad:
             NFP=1,
             sym=True,
         )
+
         eq = Equilibrium(Psi=6e-3, M=4, N=4, surface=surf)
         field = OmnigenousField(
-            L_B=0,
-            M_B=2,
+            L_B=1,
+            M_B=3,
             L_x=1,
             M_x=1,
             N_x=1,
             NFP=eq.NFP,
             helicity=helicity,
-            B_lm=np.array([0.8, 1.2]),
         )
+
         obj = ObjectiveFunction(Omnigenity(eq=eq, field=field))
         obj.build()
         g = obj.grad(obj.x())
@@ -4198,22 +4506,7 @@ class TestObjectiveNaNGrad:
         obj.build(verbose=0)
         g = obj.grad(obj.x())
         assert not np.any(np.isnan(g))
-        # This test needs high tolerance because the no nuffts + spline
-        # method for bounce points doesn't do a Newton step. Recall
-        # an O(ε) error in the spline approximation of bounce point
-        # yields O(ε¹ᐧ⁵) error in integrals with v_||. For the
-        # gradient it is probably O(ε) in general, but you'd need to work this out
-        # from the supplementary information.
-        # TODO: Reduce tolerance after someone implements the Newton step.
-        #       (When we used to do the Newton step the atol could be 1e-6).
-        np.testing.assert_allclose(g, g_0, atol=0.0025)
-
-        obj = ObjectiveFunction(
-            _reduced_resolution_objective(eq, EffectiveRipple, use_bounce1d=True)
-        )
-        obj.build(verbose=0)
-        g = obj.grad(obj.x())
-        assert not np.any(np.isnan(g))
+        np.testing.assert_allclose(g, g_0, atol=1e-6)
 
     @pytest.mark.unit
     def test_objective_no_nangrad_Gamma_c(self):
@@ -4232,22 +4525,7 @@ class TestObjectiveNaNGrad:
         obj.build(verbose=0)
         g = obj.grad(obj.x())
         assert not np.any(np.isnan(g))
-        # This test needs high tolerance because the no nuffts + spline
-        # method for bounce points doesn't do a Newton step. Recall
-        # an O(ε) error in the spline approximation of bounce point
-        # yields O(ε⁰ᐧ⁵) error in integrals with 1/v_||. For the gradient
-        # it is probably O(ε⁰ᐧ³³) in general, but you'd need to work this out
-        # from the supplementary information.
-        # TODO: Reduce tolerance after someone implements the Newton step.
-        #       (When we used to do the Newton step the atol could be 1e-6).
-        np.testing.assert_allclose(g, g_0, atol=0.042)
-
-        obj = ObjectiveFunction(
-            _reduced_resolution_objective(eq, GammaC, use_bounce1d=True)
-        )
-        obj.build(verbose=0)
-        g = obj.grad(obj.x())
-        assert not np.any(np.isnan(g))
+        np.testing.assert_allclose(g, g_0, atol=2e-5)
 
     @pytest.mark.unit
     def test_objective_no_nangrad_ballooning(self):
@@ -4571,9 +4849,11 @@ def test_deflation_operator_all_Nones():
 @pytest.mark.unit
 def test_coil_objective_input(DummyMixedCoilSet):
     """Tests broadcasting for inputs to _CoilObjectives."""
+    # Consists of [coilset with 1 coil, coilset with 3 coils, single coil, single coil]
     coilset = load(load_from=str(DummyMixedCoilSet["output_path"]), file_format="hdf5")
 
     weight = [1.0, 2.0, 3.0, 4.0]
+    weight_np = np.asarray(weight)
     weight_expanded = [1.0, 2.0, 2.0, 2.0, 3.0, 4.0]
     bounds = ([0.0, 1.0, 2.0, 3.0], [4.0, [5.0, 6.0, 7.0], 8.0, 9.0])
     bounds_expanded = ([0.0, 1.0, 1.0, 1.0, 2.0, 3.0], [4.0, 5.0, 6.0, 7.0, 8.0, 9.0])
@@ -4585,6 +4865,11 @@ def test_coil_objective_input(DummyMixedCoilSet):
     np.testing.assert_allclose(obj.bounds[0], bounds_expanded[0], atol=1e-13)
     np.testing.assert_allclose(obj.bounds[1], bounds_expanded[1], atol=1e-13)
     np.testing.assert_allclose(obj.weight, weight_expanded, atol=1e-13)
+    obj_weight_1 = obj.weight
+    # test list vs. np array input
+    obj = CoilLength(coilset, bounds=bounds, weight=weight_np)
+    obj.build()
+    np.testing.assert_allclose(obj.weight, obj_weight_1, atol=1e-13)
 
     obj = CoilLength(coilset, target=target)
     obj.build()
@@ -4595,14 +4880,17 @@ def test_coil_objective_input(DummyMixedCoilSet):
     assert np.size(obj._bounds[0]) == 1 and np.size(obj._bounds[1]) == 1
     assert np.size(obj._weight) == 1
 
+    weight = [0.0, 2.0, 3.0, 4.0]
     obj = CoilCurvature(coilset, bounds=bounds, weight=weight)
     obj.build()
 
 
 @pytest.mark.unit
 def test_coil_objective_indices(DummyMixedCoilSet):
-    """Tests that setting "weights" to zero correctly masks _CoilObjectives errors."""
+    """Tests that "weights" with zeros correctly masks _CoilObjectives errors."""
+    # Consists of [coilset with 1 coil, coilset with 3 coils, single coil, single coil]
     coilsetA = load(load_from=str(DummyMixedCoilSet["output_path"]), file_format="hdf5")
+    # Consists of [single coil, single coil, single coil]
     coilsetB = MixedCoilSet((coilsetA[1][1], coilsetA[2], coilsetA[3]))
 
     weight = [0, [1, 0, 0], 1, 1]
@@ -4613,32 +4901,76 @@ def test_coil_objective_indices(DummyMixedCoilSet):
     compA = objA.compute_scaled_error(None)
     compB = objB.compute_scaled_error(None)
     np.testing.assert_allclose(compA, compB, atol=1e-13)
+    assert objA.dim_f == 3
+
+    objC = CoilCurvature(coilsetA, weight=weight, normalize=False)
+    objD = CoilCurvature(coilsetB, normalize=False)
+    objC.build()
+    objD.build()
+    compC = objC.compute_scaled_error(None)
+    compD = objD.compute_scaled_error(None)
+    np.testing.assert_allclose(compC, compD, atol=1e-13)
+    assert objC.dim_f == objD.dim_f
+
+    objE = CoilTorsion(coilsetA, weight=weight, normalize=False)
+    objF = CoilTorsion(coilsetB, normalize=False)
+    objE.build()
+    objF.build()
+    compE = objE.compute_scaled_error(None)
+    compF = objF.compute_scaled_error(None)
+    np.testing.assert_allclose(compE, compF, atol=1e-13)
+    assert objE.dim_f == objF.dim_f
 
 
 @pytest.mark.unit
 def test_coil_objective_setter(DummyMixedCoilSet):
     """Tests setters for _CoilObjectives."""
-    coilset = load(load_from=str(DummyMixedCoilSet["output_path"]), file_format="hdf5")
-    obj = CoilLength(coilset)
+    # Consists of [coilset with 1 coil, coilset with 3 coils, single coil, single coil]
+    coilsetA = load(load_from=str(DummyMixedCoilSet["output_path"]), file_format="hdf5")
+    # Consists of [coilset with 1 coil, coilset with 3 coils]
+    coilsetB = MixedCoilSet((coilsetA[0], coilsetA[1]), check_intersection=False)
 
-    weight = [1.0, 1.0, 0.0, 0.0]
-    weight_expanded = [1.0, 1.0, 1.0, 1.0]
-    obj.weight = weight
-    obj.build()
-    np.testing.assert_allclose(obj.weight, weight_expanded, atol=1e-13)
+    objA = CoilLength(coilsetA)
+    objB = CoilLength(coilsetB)
+
+    weightA = [1.0, 2.0, 0.0, 0.0]
+    weightB = [1.0, 2.0]
+    weightAB_expanded = [1.0, 2.0, 2.0, 2.0]
+    objA.weight = weightA
+    objB.weight = weightB
+    objA.build()
+    objB.build()
+    np.testing.assert_allclose(objA.weight, objB.weight, atol=1e-13)
+    np.testing.assert_allclose(objA.weight, weightAB_expanded, atol=1e-13)
 
     bounds = ([0.0, 1.0, 2.0, 3.0], [[4.0], [5.0, 6.0, 7.0], 8.0, 9.0])
     bounds_expanded = ([0.0, 1.0, 1.0, 1.0], [4.0, 5.0, 6.0, 7.0])
     target = [[4.0], 5.0, 8.0, 9.0]
     target_expanded = [4.0, 5.0, 5.0, 5.0]
 
-    obj.bounds = bounds
-    np.testing.assert_allclose(obj.bounds[0], bounds_expanded[0], atol=1e-13)
-    np.testing.assert_allclose(obj.bounds[1], bounds_expanded[1], atol=1e-13)
+    objA.bounds = bounds
+    np.testing.assert_allclose(objA.bounds[0], bounds_expanded[0], atol=1e-13)
+    np.testing.assert_allclose(objA.bounds[1], bounds_expanded[1], atol=1e-13)
 
-    obj.bounds = None
-    obj.target = target
-    np.testing.assert_allclose(obj.target, target_expanded, atol=1e-13)
+    objA.bounds = None
+    objA.target = target
+    np.testing.assert_allclose(objA.target, target_expanded, atol=1e-13)
+
+    objC = CoilCurvature(coilsetA)
+    objD = CoilCurvature(coilsetB)
+
+    objC.weight = weightA
+    objD.weight = weightB
+    objC.build()
+    objD.build()
+    objC.bounds = bounds
+    objC.target = target
+    num_nodes = len(objD.weight)
+    np.testing.assert_allclose(objC.weight, objD.weight, atol=1e-13)
+
+    assert len(objC.weight) == num_nodes
+    assert len(objC.bounds[0]) == num_nodes
+    assert len(objC.target) == num_nodes
 
 
 @pytest.mark.unit

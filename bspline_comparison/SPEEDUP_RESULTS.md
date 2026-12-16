@@ -97,3 +97,44 @@ and the fit gets noisier with small intervals). Degree 5 with 16 or more interva
 degree 7 with 12, gets close to the floor. Degree 7 with 8 or 12 intervals is nearly
 dense (the support of every function covers most intervals), so it gets no help from
 the band structure.
+
+## Fewer radial functions at high m: eps^(1/m) cut vs linear cut
+
+Counting radial functions summed over |m| for the rho^m prefactor basis, with the
+current linear cut (0.5) against a cut where interval e is dropped for poloidal number
+m once rho_e^m < eps:
+
+| degree / intervals | linear 0.5 | eps 1e-3 | eps 1e-4 | eps 1e-6 |
+|---|---|---|---|---|
+| 3 / 16 | 373 | 355 | 383 | - |
+| 5 / 16 | 420 | 406 | 430 | 450 |
+| 5 / 24 | 566 | 540 | 584 | - |
+
+The two cuts keep about the same number of functions (3 to 5 percent apart), so a
+basis change is not worth it. Not implemented.
+
+## Matrix-free CG
+
+A matrix-free solve needs a preconditioner that works across Jacobians, and the lagged
+factorization test above shows the factor from one Jacobian does not precondition the
+next. Without one, CG on J at the small trust-region shifts needs hundreds of
+iterations at about 0.05 to 0.09 s each, which costs more than forming and factoring
+the banded normal equations (0.9 s to 1.9 s per factor). The solver already uses CG
+through J (not J.T@J), preconditioned by the current factor, for the shifts that
+reuse a factor. No further change.
+
+## The Cholesky tuning patch on bspline-radial-basis
+
+`wip_cholesky_tuning.patch` merges tridiagonal blocks by a cost model, uses one-hot
+matrix products for segments, and keeps inverse diagonal blocks. The banded layout
+above replaces the first two (one interval per block, no padding, no merge needed)
+and already keeps inverse diagonal blocks. Not applied.
+
+## GPU
+
+Not tested; this machine has no GPU. On CPU, triangular solves are about 10x slower
+than matrix-vector products of the same size, which is why the band solves use
+explicit inverse diagonal blocks. The same layout (unrolled blocks, dense block
+products) should map well to a GPU, where the batched block products dominate. The
+unrolled band Cholesky compiles one kernel per block, so compile time grows with the
+number of intervals (2.7 s for degree 5, 16 intervals on CPU).

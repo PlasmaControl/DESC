@@ -138,7 +138,13 @@ def factorize_linear_constraints(objective, constraint, x_scale="auto"):  # noqa
 
     # null space & particular solution
     A = A * D[None, unfixed_idx]
-    if A.size:
+    if A.size and any(
+        getattr(t, "radial_basis", None) == "bspline" for t in objective.things
+    ):
+        # keep the feasible directions local, so the radial sparsity of B-spline
+        # bases survives the projection (see desc.optimize._bspline_structure)
+        A_inv, Z = _block_svd_inv_null(np.asarray(A))
+    elif A.size:
         A_inv, Z = svd_inv_null(A)
     else:
         A_inv = A.T
@@ -239,6 +245,48 @@ def factorize_linear_constraints(objective, constraint, x_scale="auto"):  # noqa
         degenerate_idx,
     )
 
+
+
+def _block_svd_inv_null(A):
+    """Pseudo-inverse and null space of A, one decoupled block at a time.
+
+    Same result as ``svd_inv_null`` up to the choice of basis of the null space:
+    rows and columns of A are split into the connected components of its sparsity
+    pattern, columns that no constraint touches get unit null vectors, and every
+    component is factorized on its own. The null vectors therefore only mix columns
+    that a constraint couples, instead of an arbitrary rotation of the whole null
+    space as a full SVD returns.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    M, N = A.shape
+    nz = np.abs(A) > 0
+    r, c = np.nonzero(nz)
+    # bipartite graph: nodes 0..M-1 rows, M..M+N-1 columns
+    g = coo_matrix((np.ones(r.size), (r, M + c)), shape=(M + N, M + N))
+    _, label = connected_components(g, directed=False)
+    Ainv = np.zeros((N, M))
+    Zcols = []
+    touched = nz.any(axis=0)
+    for k in np.unique(label[M:][touched]):
+        rows = np.nonzero(label[:M] == k)[0]
+        cols = np.nonzero((label[M:] == k) & touched)[0]
+        Ai, Zi = svd_inv_null(A[np.ix_(rows, cols)])
+        Ainv[np.ix_(cols, rows)] = np.asarray(Ai)
+        Zi = np.asarray(Zi)
+        if Zi.shape[1]:
+            Zk = np.zeros((N, Zi.shape[1]))
+            Zk[cols] = Zi
+            Zcols.append(Zk)
+    free = np.nonzero(~touched)[0]
+    Zf = np.zeros((N, free.size))
+    Zf[free, np.arange(free.size)] = 1.0
+    Zcols.append(Zf)
+    Z = np.hstack(Zcols)
+    # keep the reduced variables in the order of the columns they act on
+    order = np.argsort(np.argmax(np.abs(Z) > 0, axis=0), kind="stable")
+    return Ainv, Z[:, order]
 
 class _Project(IOAble):
     _io_attrs_ = ["feasible_tangents", "D", "xp"]

@@ -36,7 +36,14 @@ import numpy as np
 
 from desc.backend import jit, jnp
 
-_PARAMS = {"R_lmn": ("R", "R_basis"), "Z_lmn": ("Z", "Z_basis"), "L_lmn": ("L", "L_basis")}
+# colors per chunk in the factored Jacobian
+_CHUNK = 128
+
+_PARAMS = {
+    "R_lmn": ("R", "R_basis"),
+    "Z_lmn": ("Z", "Z_basis"),
+    "L_lmn": ("L", "L_basis"),
+}
 _PARAM_NAME = "desc.equilibrium.equilibrium.Equilibrium"
 
 
@@ -94,7 +101,9 @@ class FactoredJacobian:
             assert len(local) == 1 and not deps["data"], k
             (pname,) = local
             tr = deps["transforms"]
-            assert list(tr) == [_PARAMS[pname][0]] and len(tr[_PARAMS[pname][0]]) == 1, k
+            assert (
+                list(tr) == [_PARAMS[pname][0]] and len(tr[_PARAMS[pname][0]]) == 1
+            ), k
             fields[k] = (pname, tuple(int(d) for d in tr[_PARAMS[pname][0]][0]))
         assert fields
 
@@ -139,7 +148,9 @@ class FactoredJacobian:
 
         # radial interval of every surface (same rule as BSplineStructure)
         knots = eq.R_basis.knots
-        elem = np.clip(np.searchsorted(knots, rho_u, side="right") - 1, 0, eq.R_basis.L - 1)
+        elem = np.clip(
+            np.searchsorted(knots, rho_u, side="right") - 1, 0, eq.R_basis.L - 1
+        )
 
         Tc = np.asarray(compressed_tangents)
         colmap = structure.colmap  # (L, num_colors)
@@ -176,15 +187,22 @@ class FactoredJacobian:
             from desc.basis import fourier
 
             pol = {
-                dt: jnp.asarray(fourier(th_u[:, None], m_c[None, :], 1, dt)) for dt in dts
+                dt: jnp.asarray(fourier(th_u[:, None], m_c[None, :], 1, dt))
+                for dt in dts
             }
             tor = {
                 dz: jnp.asarray(fourier(ze_u[:, None], n_c[None, :], eq.NFP, dz))
                 for dz in dzs
             }
             groups.append(
-                dict(cols=cols, keys=ks, ders=[fields[k][1] for k in ks], rad=rad,
-                     pol=pol, tor=tor)
+                dict(
+                    cols=cols,
+                    keys=ks,
+                    ders=[fields[k][1] for k in ks],
+                    rad=rad,
+                    pol=pol,
+                    tor=tor,
+                )
             )
         self.groups = groups
         self.factored_cols = np.concatenate([g["cols"] for g in groups])
@@ -209,18 +227,35 @@ class FactoredJacobian:
         names = list(obj._data_keys)
         fkeys, skeys = self.field_keys, self.surf_keys
         n, nsurf = self._n, self._nsurf
-        meta = [dict(keys=g["keys"], ders=g["ders"], nc=g["cols"].size) for g in self.groups]
+        meta = [
+            dict(keys=g["keys"], ders=g["ders"], nc=g["cols"].size) for g in self.groups
+        ]
         order = np.argsort(np.concatenate([self.factored_cols, self.mixed_cols]))
         has_mixed = self.mixed_cols.size > 0
         # tables are passed as arguments, so that XLA does not constant fold the
         # (nodes, colors) products of the basis factors at compile time
+        cs = _CHUNK
+
+        def chunked(a):
+            # (rows, nc) -> (nchunk, rows, cs), zero padded
+            a = jnp.asarray(a)
+            nck = -(-a.shape[1] // cs)
+            a = jnp.pad(a, ((0, 0), (0, nck * cs - a.shape[1])))
+            return a.reshape(a.shape[0], nck, cs).transpose(1, 0, 2)
+
         self._tables = dict(
             surf_idx=self._surf_idx,
             th_idx=self._th_idx,
             ze_idx=self._ze_idx,
             inv_count=self._inv_count,
             Tc_mixed=self._Tc_mixed,
-            groups=[dict(rad=g["rad"], pol=g["pol"], tor=g["tor"]) for g in self.groups],
+            groups=[
+                {
+                    t: {d: chunked(a) for d, a in g[t].items()}
+                    for t in ("rad", "pol", "tor")
+                }
+                for g in self.groups
+            ],
         )
 
         def residual(data):
@@ -237,8 +272,12 @@ class FactoredJacobian:
 
             def comp(keys, data=None):
                 return compute_fun(
-                    _PARAM_NAME, keys, params=params, transforms=transforms,
-                    profiles=profiles, data=data,
+                    _PARAM_NAME,
+                    keys,
+                    params=params,
+                    transforms=transforms,
+                    profiles=profiles,
+                    data=data,
                 )
 
             X = comp(fkeys)
@@ -259,15 +298,20 @@ class FactoredJacobian:
             zs = {q: jnp.zeros(n) for q in skeys}
 
             def onehot_x(i):
-                return {k: jnp.where(j == i, 1.0, 0.0) * jnp.ones(n)
-                        for j, k in enumerate(fkeys)}
+                return {
+                    k: jnp.where(j == i, 1.0, 0.0) * jnp.ones(n)
+                    for j, k in enumerate(fkeys)
+                }
 
             A = jax.vmap(lambda i: lin(onehot_x(i), zs))(jnp.arange(len(fkeys)))
             A = A * scale  # (K, 2n)
             if skeys:
+
                 def onehot_s(i):
-                    return {q: jnp.where(j == i, 1.0, 0.0) * jnp.ones(n)
-                            for j, q in enumerate(skeys)}
+                    return {
+                        q: jnp.where(j == i, 1.0, 0.0) * jnp.ones(n)
+                        for j, q in enumerate(skeys)
+                    }
 
                 B = jax.vmap(lambda i: lin(zx, onehot_s(i)))(jnp.arange(len(skeys)))
                 B = B * scale  # (Q, 2n)
@@ -278,26 +322,35 @@ class FactoredJacobian:
             blocks = []
             for g, tab in zip(meta, tables["groups"]):
                 nc = g["nc"]
-                acc = jnp.zeros((2, n, nc))
-                Ssum = [jnp.zeros((nsurf, nc)) for _ in skeys]
-                for k, (dr, dt, dz) in zip(g["keys"], g["ders"]):
-                    Bk = (
-                        tab["rad"][dr][surf_idx]
-                        * tab["pol"][dt][th_idx]
-                        * tab["tor"][dz][ze_idx]
-                    )
-                    acc = acc + A[kpos[k]].reshape(2, n)[:, :, None] * Bk[None]
-                    for qi, q in enumerate(skeys):
-                        Ssum[qi] = Ssum[qi] + jax.ops.segment_sum(
-                            W[qi][k][:, None] * Bk, surf_idx, num_segments=nsurf
+
+                # one chunk of colors at a time: the (nodes, colors) products of
+                # all fields of a group do not fit in memory at once for high
+                # degree splines
+                def chunk(t, g=g):
+                    acc = jnp.zeros((2, n, _CHUNK))
+                    Ssum = [jnp.zeros((nsurf, _CHUNK)) for _ in skeys]
+                    for k, (dr, dt, dz) in zip(g["keys"], g["ders"]):
+                        Bk = (
+                            t["rad"][dr][surf_idx]
+                            * t["pol"][dt][th_idx]
+                            * t["tor"][dz][ze_idx]
                         )
-                for qi in range(len(skeys)):
-                    acc = acc + B[qi].reshape(2, n)[:, :, None] * Ssum[qi][surf_idx][None]
-                blocks.append(acc.reshape(2 * n, nc))
+                        acc = acc + A[kpos[k]].reshape(2, n)[:, :, None] * Bk[None]
+                        for qi, q in enumerate(skeys):
+                            Ssum[qi] = Ssum[qi] + jax.ops.segment_sum(
+                                W[qi][k][:, None] * Bk, surf_idx, num_segments=nsurf
+                            )
+                    for qi in range(len(skeys)):
+                        acc = acc + (
+                            B[qi].reshape(2, n)[:, :, None] * Ssum[qi][surf_idx][None]
+                        )
+                    return acc.reshape(2 * n, _CHUNK)
+
+                out = jax.lax.map(chunk, tab)  # (nchunk, 2n, cs)
+                out = out.transpose(1, 0, 2).reshape(2 * n, -1)
+                blocks.append(out[:, :nc])
             if has_mixed:
-                blocks.append(
-                    objective.jvp_scaled_error(tables["Tc_mixed"].T, x).T
-                )
+                blocks.append(objective.jvp_scaled_error(tables["Tc_mixed"].T, x).T)
             data = jnp.concatenate(blocks, axis=1)
             return data[:, order]
 

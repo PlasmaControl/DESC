@@ -466,20 +466,31 @@ class LinearConstraintProjection(ObjectiveFunction):
             # one time check of the assumed sparsity against a plain JVP
             self._compressed_checked = True
             v = np.random.default_rng(0).normal(size=self._dim_x_reduced)
-            ref = self._objective.jvp_scaled_error(
-                self._feasible_tangents @ v, x, constants
-            )
+            dx = self._feasible_tangents @ v
+            if factored is not None:
+                # compare with Richardson extrapolated central differences of the
+                # residual: compiling a plain JVP of the full objective can take
+                # more memory than the whole solve for high degree splines
+                tol = 1e-6
+                f = lambda t: self.compute_scaled_error(x_reduced + t * v, constants)
+                h = 1e-5 * (np.linalg.norm(x_reduced) + 1) / np.linalg.norm(v)
+                d1 = (f(h) - f(-h)) / (2 * h)
+                d2 = (f(h / 2) - f(-h / 2)) / h
+                ref = (4 * d2 - d1) / 3
+            else:
+                tol = 1e-8
+                ref = self._objective.jvp_scaled_error(dx, x, constants)
             err = jnp.max(jnp.abs(J @ v - ref)) / jnp.max(jnp.abs(ref))
-            if factored is not None and not err < 1e-8:
+            if factored is not None and not err < tol:
                 warnings.warn(
-                    "Factored B-spline Jacobian disagrees with a JVP, relative "
-                    + f"error {err:.2e}. Using grouped JVPs instead."
+                    "Factored B-spline Jacobian disagrees with differences of the "
+                    + f"residual, relative error {err:.2e}. Using grouped JVPs instead."
                 )
                 self._factored = None
                 self._compressed_checked = False
                 return self.jac_scaled_error_compressed(x_reduced, constants)
             errorif(
-                not err < 1e-8,
+                not err < tol,
                 ValueError,
                 "Compressed Jacobian disagrees with a JVP, relative error "
                 + f"{err:.2e}. Use a different tr_method.",

@@ -20,7 +20,7 @@ import weakref
 
 import numpy as np
 
-from desc.backend import jit, jnp, scan, solve_triangular, while_loop
+from desc.backend import jit, jnp, solve_triangular, while_loop
 
 # equilibrium parameters whose basis functions are radially local
 _LOCAL = {"R_lmn": "R_basis", "Z_lmn": "Z_basis", "L_lmn": "L_basis"}
@@ -367,11 +367,20 @@ def _ops(st):  # noqa: C901
         # value of v for every (interval, active column), 0 on padding
         return jnp.take(v, var_pad, mode="fill", fill_value=0)
 
+    loc_idx = []
+    for e, rows in enumerate(st.elem_rows):
+        na = int(real_col[e].sum())
+        loc_idx.append((rows, act_pad[e, :na]))
+
     @jit
     def local(data):
-        X = jnp.take(data, rows_pad, axis=0, mode="fill", fill_value=0)
-        X = jnp.take_along_axis(X, act_pad[:, None, :], axis=2)
-        return jnp.where(real_col[:, None, :], X, 0.0)
+        # one gather of (rows, active columns) per interval: gathering all colors
+        # of the rows first needs several times the memory of the result
+        out = []
+        for rows, act in loc_idx:
+            Xe = data[rows[:, None], act[None, :]]
+            out.append(jnp.pad(Xe, ((0, rmax - rows.size), (0, amax - act.size))))
+        return jnp.stack(out)
 
     @jit
     def matvec(X, v):

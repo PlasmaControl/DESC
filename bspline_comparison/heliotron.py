@@ -130,6 +130,7 @@ else:
     final, steps = fam[-1], len(fam)
 t = time.time() - t0
 
+final.save(f"eq_HELIOTRON_{label}.h5")  # save before anything else can fail
 qgrid = QuadratureGrid(2 * ref.L_grid, 2 * ref.M_grid, 2 * ref.N_grid, ref.NFP)
 d = final.compute(["<|F|>_vol", "<|grad(|B|^2)|/2mu0>_vol"], grid=qgrid)
 row = dict(
@@ -144,9 +145,8 @@ row = dict(
     solves=len(nits),
     steps=steps,
     nested=bool(final.is_nested()),
-    **{k: v for k, v in opts.items() if k not in ("basis", "mode")},
+    opts={k: v for k, v in opts.items() if k not in ("basis", "mode")},
 )
-final.save(f"eq_HELIOTRON_{label}.h5")
 path = "heliotron_runs.json"
 rows = json.load(open(path)) if os.path.exists(path) else []
 rows = [r for r in rows if r["label"] != label] + [row]

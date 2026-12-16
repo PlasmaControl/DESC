@@ -185,6 +185,10 @@ if src is not None:
     eq.axis = eq.get_axis()  # keep the stored axis consistent with the fit
     d0 = diagnostics(eq)
     print("after fit: F_norm %.3e axis_R %.6f" % (d0["F_norm"], d0["axis_R"]), flush=True)
+    if opts.get("fitonly"):  # representation check: how well the basis holds the start
+        summarize(d0, dict(basis=eq.radial_basis, L=Ls, degree=degree, cut=cut,
+                           modes=int(eq.R_basis.num_modes), fitonly=True))
+        sys.exit()
 
 # pressure continuation: "pstages=0,1" solves at zero pressure first, then at full
 pstages = [float(v) for v in opts.get("pstages", "1").split(",")]

@@ -166,5 +166,29 @@
   "pstages": "0,1",
   "init": "stock",
   "message": "Maximum number of iterations has been exceeded."
+ },
+ {
+  "label": "zern_L24",
+  "F_norm": 0.001748152918673995,
+  "dR_max": 0.0050100568998685535,
+  "dZ_max": 0.0037996043010476432,
+  "daxis_R": 0.0003965047720329018,
+  "free_profile": "iota",
+  "dprofile_max_rel": 0.0007965531783441848,
+  "basis": "zernike",
+  "L": 24,
+  "nq": 1,
+  "degree": 5,
+  "axis_power": "0",
+  "cut": 0.0,
+  "first": 1.0,
+  "tr": "qr",
+  "modes": 1443,
+  "grid_nodes": 4750,
+  "solve_time_s": 1017.2983775138855,
+  "iterations": 55,
+  "pstages": "0,1",
+  "init": "stock",
+  "message": "Maximum number of iterations has been exceeded."
  }
 ]

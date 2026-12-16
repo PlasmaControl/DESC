@@ -6,7 +6,9 @@ Usage:
 Keys: M, N [reference values; lower them only for quick tests], L [24 for Zernike, intervals for splines], L_grid [36] (Zernike), degree [5],
 nq [3] Gauss points per interval, axis_power [full], cut [0] (radial_cut),
 tr [qr or banded], maxiter [300 direct, 100 per continuation step],
-pres_step [0.5], bdry_step [0.25], mres_step [6] (Zernike continuation only).
+pres_step [0.5], bdry_step [0.25], mres_step [6] (Zernike continuation only),
+pert_order [2] (spline continuation), resume_from, vacuum_s, vacuum_nit (spline continuation
+restarted from its saved vacuum step).
 
 Zernike continuation is DESC's solve_continuation_automatic (vacuum tokamak with
 poloidal resolution steps, then pressure, then 3D shaping). B-spline equilibria cannot
@@ -30,6 +32,7 @@ warnings.filterwarnings("ignore")
 import numpy as np  # noqa: E402
 
 import desc.examples  # noqa: E402
+import desc.io  # noqa: E402
 from desc.continuation import (  # noqa: E402
     _add_pressure,
     _add_shaping,
@@ -123,11 +126,18 @@ else:
     eq0.pressure = pres
     eq0.set_initial_guess()
     maxiter = int(opts.get("maxiter", 100))
-    eq0.solve(maxiter=maxiter, verbose=1, **tol)
-    eq0.save(f"eq_HELIOTRON_{label}_vacuum.h5")
+    if "resume_from" in opts:
+        # restart after the vacuum step from its saved solution; its solve time and
+        # iteration count (vacuum_s, vacuum_nit) are added to the totals
+        eq0 = desc.io.load(opts["resume_from"])
+        t0 -= float(opts["vacuum_s"])
+        nits.append(int(opts["vacuum_nit"]))
+    else:
+        eq0.solve(maxiter=maxiter, verbose=1, **tol)
+        eq0.save(f"eq_HELIOTRON_{label}_vacuum.h5")
     fam = EquilibriaFamily(eq0)
-    kw = dict(objective="force", optimizer="lsq-exact", pert_order=2, maxiter=maxiter,
-              verbose=1, **tol)
+    kw = dict(objective="force", optimizer="lsq-exact", pert_order=int(opts.get("pert_order", 2)),
+              maxiter=maxiter, verbose=1, **tol)
     fam = _add_pressure(eq, fam, float(opts.get("pres_step", 0.5)), **kw)
     fam[-1].save(f"eq_HELIOTRON_{label}_pressure.h5")
     fam = _add_shaping(eq, fam, float(opts.get("bdry_step", 0.25)), **kw)

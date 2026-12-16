@@ -167,3 +167,22 @@ degree 5, so the converged runs below use 3.
 
 25 + 75 iterations, 2298 s (515 s + 1783 s), force error 1.74e-3 (stored solution
 1.73e-3). Same script and protocol as the spline runs (`speedup/timed_solve.py`).
+
+## Converged: degree 5, 16 intervals vs Zernike L=24 (NCSX)
+
+Same protocol for both: stored NCSX surfaces as the initial guess, 25 iterations at
+zero pressure, then 75 at full pressure. Force error on QuadratureGrid(2L_grid,
+2M_grid, 2N_grid) of the stored L=24 solution.
+
+| basis | stage 1 | stage 2 | total | force error |
+|---|---|---|---|---|
+| Zernike L=24 (tr qr) | 515 s, 25 its | 1783 s, 75 its | 2298 s | 1.736e-3 |
+| spline degree 5, 16 intervals, 3 Gauss points per interval, cut 0.5 (banded) | 592 s, 25 its | 1650 s, 75 its | 2242 s | 1.738e-3 |
+
+The spline matches the Zernike force error at about the same time (2.5 percent less).
+10276 spline parameters against 22050 collocation nodes (44100 residuals). Stage 2
+parts: Jacobian 654 s (76 calls, 8.6 s each), normal equations 377 s, Cholesky 282 s
+(159 factorizations), CG 231 s. Stage 1 ran before 98f5ccf, stage 2 with it; stage 2
+ran in its own process from the saved stage 1 result (running both stages in one
+process keeps the first stage's objects alive through jit caches; the script now
+clears them).

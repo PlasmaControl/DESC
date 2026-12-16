@@ -7,6 +7,28 @@ Zernike L=24 baseline (L_grid 36): 4750 nodes, dim_x 3878, Jacobian 10.3 s here
 (3878 JVPs, 2.6 ms each), 27.6 s per iteration in the handoff.
 Scripts: `bspline_comparison/speedup/`.
 
+
+## Summary (NCSX, 2026-12-16)
+
+Against Zernike L=24 at the same force error, degree 5 with 16 intervals and 3 Gauss
+points per interval now costs about the same: 2242 s vs 2298 s for 25+75 iterations
+(force error 1.738e-3 vs 1.736e-3), 1492 s vs 1175 s for 25+40 (1.756e-3 vs
+1.747e-3). Timing noise on this machine is about 15 percent, so this is a tie, not a
+win.
+
+| method | result |
+|---|---|
+| interval-local Jacobian (factored chain rule, per-interval layout) | 356 s -> 171 s on the 10-iteration test; 8.4 -> 6.7 s per degree 5 Jacobian |
+| Cholesky tuning (block banded, one interval per block) | 171 s -> 138 s on the same test |
+| fewer collocation nodes (2 points per interval) | 25 percent faster per iteration, force error 0.13: not usable |
+| fewer radial functions at high m (eps^(1/m) cut), degree scan | 3 to 5 percent fewer functions: not worth it; degree 5 with 16+ intervals or degree 7 with 12 fit close to the floor, degree 3 does not |
+| fewer iterations | 40 instead of 75 at full pressure loses under 1 percent for both bases; continuation and scaling not tested |
+| matrix-free CG | no preconditioner survives a new Jacobian: not useful |
+| GPU | not tested, no GPU here |
+
+Not checked: other equilibria than NCSX, degree 7 with 12 intervals as a solve,
+repeat timings, coarse-to-fine continuation, GPU.
+
 ## 1. Factored Jacobian (exact chain rule over separable basis factors)
 
 `desc/optimize/_bspline_factored.py`. The force residual at each node depends on the

@@ -98,6 +98,9 @@ eq.axis = eq.get_axis()
 nb = 48
 bgrid = LinearGrid(M=ref.M_grid, N=ref.N_grid, NFP=ref.NFP, sym=ref.sym,
                    rho=np.linspace(1 / nb, 1, nb) - 1 / (2 * nb))
+# fit the current with as many terms as the profile holds (Equilibrium raises a power
+# series profile to the basis L when L > K, so Zernike L=32 gets K=32)
+K = int(np.asarray(eq.c_l).size - 1)
 XX = np.fliplr(np.vander(bgrid.compress(bgrid.nodes[:, 0]), K + 1)[:, :-2])
 
 

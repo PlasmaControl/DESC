@@ -42,6 +42,9 @@ a = ap.parse_args()
 ref = get(a.name)
 L, M, N = a.res if a.res else (ref.L, ref.M, ref.N)
 kw = dict(pressure=ref.pressure)
+if ref.pressure is None:  # kinetic profiles (e.g. reactor_QA)
+    for k_ in ("electron_density", "electron_temperature", "ion_temperature", "atomic_number"):
+        kw[k_] = getattr(ref, k_)
 if ref.iota is not None:
     kw["iota"] = ref.iota
 else:
@@ -85,7 +88,14 @@ if a.variant.startswith("henn"):
     from henneberg import henneberg_rows, gauge_dirs, transversal_rows
     from desc.objectives import LinearObjectiveFromUser
     af, sh = map(int, a.henn.split(","))
-    C, info = henneberg_rows(eq, af, sh)
+    if a.variant == "henn":  # library constraint
+        from desc.objectives import HennebergAngle
+        hobj = HennebergAngle(eq, alpha_fac=af, handedness=sh)
+        constraints = constraints + (hobj,)
+    if a.variant != "henn":
+        C, info = henneberg_rows(eq, af, sh)
+    else:
+        C, info = np.zeros((1, 1)), dict(rank=hobj.dim_f if hasattr(hobj, "_dim_f") else -1)
     if a.variant == "hennT":
         C, k = transversal_rows(C, gauge_dirs(eq))
     print("henneberg rows", C.shape, info["rank"], flush=True)
@@ -94,7 +104,8 @@ if a.variant.startswith("henn"):
     # is consistent with any boundary); earlier version used C (x - x_initial) = 0, which kept the
     # initial guess's non-Henneberg angle.
     HX0 = jnp.zeros(eq.R_lmn.size + eq.Z_lmn.size)
-    constraints = constraints + (LinearObjectiveFromUser(henn_fun, eq, name="henneberg angle"),)
+    if a.variant != "henn":
+        constraints = constraints + (LinearObjectiveFromUser(henn_fun, eq, name="henneberg angle"),)
 
 hist = []
 orig = dw.lsqtr
@@ -137,9 +148,12 @@ wall = time.time() - t
 
 # physical diagnostics (gauge invariant)
 from desc.grid import LinearGrid, QuadratureGrid
+_fn = f"/root/work/out/{a.name}_{a.variant}_{a.weight:g}_{L}_{M}_{N}{a.tag}.json"
+eq.save(_fn.replace(".json", ".h5"))  # save first, in case diagnostics fail
+print("force cost per iter:", " ".join("%.2e" % h[1] for h in hist), flush=True)
 
 qg = QuadratureGrid(L=2 * L, M=2 * M, N=2 * N, NFP=eq.NFP)
-d = eq.compute(["<|F|>_vol", "<|grad(|B|^2)|/2mu0>_vol", "<|grad(p)|>_vol", "<beta>_vol", "W"], grid=qg)
+d = eq.compute(["<|F|>_vol", "<|grad(|B|^2)|/2mu0>_vol", "<beta>_vol", "W"], grid=qg)
 fnorm = float(d["<|F|>_vol"] / d["<|grad(|B|^2)|/2mu0>_vol"])
 fb2 = ObjectiveFunction(ForceBalance(eq)); fb2.build(verbose=0)
 fcost = float(np.sum(np.asarray(fb2.compute_scaled_error(fb2.x(eq))) ** 2) / 2)

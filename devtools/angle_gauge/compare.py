@@ -65,7 +65,7 @@ for name in names:
             a = 0.5 * (c[1].max() - c[1].min()) / 0.75
             print(
                 f"  {k:24s} vs {bk}: surface mean/max dist {max(x[0] for x in dm)/a:.1e}/{max(x[1] for x in dm)/a:.1e} a,"
-                f" d<beta>/<beta> {abs(r['beta']-b['beta'])/abs(b['beta']):.1e}, dW/W {abs(r['W']-b['W'])/abs(b['W']):.1e},"
+                f" d<beta>/<beta> {abs(r['beta']-b['beta'])/max(abs(b['beta']),1e-300):.1e}, dW/W {abs(r['W']-b['W'])/abs(b['W']):.1e},"
                 f" max|d iota| {np.max(np.abs(np.array(r['iota'])-np.array(b['iota']))):.1e},"
                 f" axis dR0 {abs(r['axis_R'][len(r['axis_R'])//2]-b['axis_R'][len(b['axis_R'])//2])/a:.1e} a"
             )

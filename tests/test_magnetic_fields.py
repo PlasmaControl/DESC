@@ -18,7 +18,7 @@ from desc.basis import DoubleFourierSeries
 from desc.coils import CoilSet, FourierPlanarCoil
 from desc.compute.utils import get_params, get_transforms
 from desc.examples import get
-from desc.geometry import FourierRZToroidalSurface, FourierXYZCurve
+from desc.geometry import FourierRZCurve, FourierRZToroidalSurface, FourierXYZCurve
 from desc.grid import LinearGrid
 from desc.io import load
 from desc.magnetic_fields import (
@@ -37,7 +37,7 @@ from desc.magnetic_fields import (
     read_BNORM_file,
     solve_regularized_surface_current,
 )
-from desc.magnetic_fields._core import _field_line_integrate
+from desc.magnetic_fields._core import _axis_as_FourierRZ, _field_line_integrate
 from desc.magnetic_fields._dommaschk import CD_m_k, CN_m_k
 from desc.plotting import poincare_plot
 from desc.utils import dot, rpz2xyz, rpz2xyz_vec, xyz2rpz_vec
@@ -1281,17 +1281,27 @@ class TestMagneticFields:
         """Test field line integration."""
         # q=4, field line should rotate 1/4 turn after 1 toroidal transit
         # from outboard midplane to top center
+        # expect iota of ~-0.25 (negative bc CW poloidal rotation is
+        # negative in DESC convention)
         field = ToroidalMagneticField(2, 10) + PoloidalMagneticField(2, 10, 0.25)
         r0 = [10.001]
         z0 = [0.0]
         phis = [0, 2 * np.pi]
+        axis = FourierRZCurve(R_n=10)
         r, z = field_line_integrate(r0, z0, phis, field)
         np.testing.assert_allclose(r[-1], 10, rtol=1e-6, atol=1e-6)
         np.testing.assert_allclose(z[-1], 0.001, rtol=1e-6, atol=1e-6)
+        r, z, iota = field_line_integrate(r0, z0, phis, field, iota=True, axis=axis)
+        np.testing.assert_allclose(r[-1], 10, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(z[-1], 0.001, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(iota[0], -0.25, rtol=1e-3)
         # calling again, also with other bounds, should not compile again
         with jax.log_compiles():
             field_line_integrate(r0, z0, phis, field)
             field_line_integrate(r0, z0, phis, field, bounds_R=(1, 20))
+            field_line_integrate(
+                r0, z0, phis, field, bounds_R=(1, 20), iota=True, axis=axis
+            )
         assert "Finished XLA compilation" not in caplog.text
 
     @pytest.mark.unit
@@ -1318,6 +1328,82 @@ class TestMagneticFields:
         r, z = field_line_integrate(r0, z0, phis, field, bs_chunk_size=1000)
         np.testing.assert_allclose(r[-1], r0[0], rtol=1e-6, atol=1e-6)
         np.testing.assert_allclose(z[-1], z0[0], rtol=1e-6, atol=1e-6)
+
+    @pytest.mark.unit
+    def test_field_line_integrate_iota_options(self):
+        """Test iota from field line integration with coils, jit and other axes."""
+        # purely toroidal field from coils, with bs_chunk_size, should have zero iota
+        coils = CoilSet.linspaced_angular(
+            FourierPlanarCoil(current=1e6, center=[10, 0, 0], normal=[0, 1, 0], r_n=2),
+            n=12,
+        )
+        axis = FourierRZCurve(R_n=10)
+        phis = np.linspace(0, 2 * np.pi, 5)
+        for kwargs in [{}, {"use_precomputed_source": False}]:
+            _, _, iota = field_line_integrate(
+                [10.3],
+                [0.0],
+                phis,
+                coils,
+                iota=True,
+                axis=axis,
+                bs_chunk_size=5,
+                **kwargs
+            )
+            np.testing.assert_allclose(iota, 0, atol=1e-10)
+
+        # starting on the axis is not allowed
+        with pytest.raises(ValueError, match="must not lie on the axis"):
+            field_line_integrate([10.0], [0.0], phis, coils, iota=True, axis=axis)
+
+        # iota computation is jittable
+        field = ToroidalMagneticField(2, 10) + PoloidalMagneticField(2, 10, 0.25)
+        phis = np.array([0, 2 * np.pi])
+
+        @jit
+        def fun(r0):
+            return _field_line_integrate(
+                r0,
+                jnp.zeros_like(r0),
+                phis=phis,
+                field=field,
+                params=None,
+                source_grid=None,
+                solver=Tsit5(),
+                max_steps=1000,
+                min_step_size=1e-8,
+                saveat=SaveAt(ts=phis),
+                stepsize_controller=PIDController(rtol=1e-8, atol=1e-8),
+                event=None,
+                adjoint=RecursiveCheckpointAdjoint(),
+                options={},
+                iota=True,
+                axis=axis,
+            )[2]
+
+        np.testing.assert_allclose(fun(jnp.array([10.001])), -0.25, rtol=1e-3)
+
+        # axes that are not untransformed FourierRZCurves are refit in phi
+        eq_axis = get("precise_QA").axis
+        rotated = eq_axis.copy()
+        rotated.rotate(angle=0.4)
+        phi = np.array([0.5, 1.0, 2.0, 4.5])  # phi - 0.4 > 0 to keep grid order
+        true_rot = eq_axis.compute("x", grid=LinearGrid(zeta=phi - 0.4))["x"]
+        for curve, true in [
+            (eq_axis.to_SplineXYZ(knots="arclength"), eq_axis),
+            (rotated, None),
+        ]:
+            new = _axis_as_FourierRZ(curve)
+            assert isinstance(new, FourierRZCurve)
+            x_new = new.compute("x", grid=LinearGrid(zeta=phi))["x"]
+            x_true = (
+                true_rot
+                if true is None
+                else true.compute("x", grid=LinearGrid(zeta=phi))["x"]
+            )
+            np.testing.assert_allclose(np.mod(x_new[:, 1], 2 * np.pi), phi)
+            np.testing.assert_allclose(x_new[:, [0, 2]], x_true[:, [0, 2]], atol=5e-4)
+        assert _axis_as_FourierRZ(eq_axis) is eq_axis
 
     @pytest.mark.unit
     def test_field_line_integrate_jax_transforms(self, capsys):
@@ -1434,17 +1520,73 @@ class TestMagneticFields:
         np.testing.assert_allclose(df_dr, 1, rtol=1e-8, atol=1e-8)
 
     @pytest.mark.unit
-    def test_field_line_integrate_long(self):
-        """Test field line integration for long distance along line."""
+    def test_field_line_integrate_long_iota(self):
+        """Test field line/iota integration for long distance along line."""
+
+        def test(field, target_R, target_Z, target_iota, axis, name):
+            r0 = [10.001]
+            z0 = [0.0]
+            phis = np.linspace(0, 2 * np.pi * 25, 1000)
+            r, z, iota = field_line_integrate(
+                r0,
+                z0,
+                phis,
+                field,
+                solver=Dopri5(),
+                iota=True,
+                axis=axis,
+            )
+            np.testing.assert_allclose(
+                r[-1], target_R, rtol=1e-6, atol=1e-6, err_msg=name
+            )
+            np.testing.assert_allclose(
+                z[-1], target_Z, rtol=1e-6, atol=1e-6, err_msg=name
+            )
+            np.testing.assert_allclose(iota[0], target_iota, rtol=1e-5, err_msg=name)
+
         # q=4, field line should rotate 1/4 turn after 1 toroidal transit
         # from outboard midplane to top center
-        field = ToroidalMagneticField(2, 10) + PoloidalMagneticField(2, 10, 0.25)
-        r0 = [10.001]
-        z0 = [0.0]
-        phis = [0, 2 * np.pi * 25]
-        r, z = field_line_integrate(r0, z0, phis, field, solver=Dopri5())
-        np.testing.assert_allclose(r[-1], 10, rtol=1e-6, atol=1e-6)
-        np.testing.assert_allclose(z[-1], 0.001, rtol=1e-6, atol=1e-6)
+
+        # +TF and +PF, should be negative iota and go from outboard midplane to
+        # top center
+        test(
+            ToroidalMagneticField(2, 10) + PoloidalMagneticField(2, 10, 0.25),
+            target_R=10,
+            target_Z=0.001,
+            target_iota=-0.25,
+            axis=FourierRZCurve(R_n=10),
+            name="+TF +PF",
+        )
+        # +TF and -PF, should be positive iota and go from outboard midplane to
+        # bot center
+        test(
+            ToroidalMagneticField(2, 10) + PoloidalMagneticField(2, 10, -0.25),
+            target_R=10,
+            target_Z=-0.001,
+            target_iota=0.25,
+            axis=FourierRZCurve(R_n=10),
+            name="+TF -PF",
+        )
+        # -TF and +PF, should be positive iota and go from outboard midplane to
+        # bot center. Also tests with an axis where x_s positive in -phi direction
+        test(
+            ToroidalMagneticField(-2, 10) + PoloidalMagneticField(2, 10, 0.25),
+            target_R=10,
+            target_Z=-0.001,
+            target_iota=0.25,
+            axis=FourierXYZCurve(X_n=[0, 0, 10], Y_n=[-10, 0, 0], Z_n=[0, 0, 0]),
+            name="-TF +PF",
+        )
+        # -TF and -PF, should be negative iota and go from outboard midplane to
+        # bot center. Also tests with an axis where x_s positive in -phi direction
+        test(
+            ToroidalMagneticField(-2, 10) + PoloidalMagneticField(2, 10, -0.25),
+            target_R=10,
+            target_Z=0.001,
+            target_iota=-0.25,
+            axis=FourierXYZCurve(X_n=[0, 0, 10], Y_n=[-10, 0, 0], Z_n=[0, 0, 0]),
+            name="-TF -PF",
+        )
 
     @pytest.mark.unit
     def test_field_line_integrate_early_terminate_default(self):

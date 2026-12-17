@@ -4,6 +4,7 @@ Changelog
 New Features
 
 - Adds `desc.compat.flip_magnetic_field` compatibility function to reverse the direction of an Equilibrium magnetic field.
+- Adds ability to compute the rotational transform of a magnetic field (for example, from coils) by field line integration, by passing ``iota=True`` and the magnetic axis as ``axis`` (a ``desc.geometry.Curve``) to ``desc.magnetic_fields.field_line_integrate``. Also available in ``desc.plotting.poincare_plot``.
 
 Breaking Changes and Deprecations
 

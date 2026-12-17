@@ -21,7 +21,7 @@ from netCDF4 import Dataset, chartostring, stringtochar
 from scipy.constants import mu_0
 
 from desc import config as desc_config
-from desc.backend import jnp, sign
+from desc.backend import jax, jnp, sign
 from desc.basis import (
     ChebyshevDoubleFourierBasis,
     ChebyshevPolynomial,
@@ -32,7 +32,8 @@ from desc.compute import compute as compute_fun
 from desc.compute.utils import get_params, get_transforms
 from desc.derivatives import Derivative
 from desc.equilibrium import EquilibriaFamily, Equilibrium
-from desc.grid import LinearGrid, _Grid
+from desc.geometry import FourierRZCurve
+from desc.grid import Grid, LinearGrid, _Grid
 from desc.integrals import compute_B_plasma
 from desc.io import IOAble
 from desc.optimizable import Optimizable, OptimizableCollection, optimizable_parameter
@@ -2648,6 +2649,8 @@ def field_line_integrate(
     use_precomputed_source=True,
     chunk_size=None,
     bs_chunk_size=None,
+    iota=False,
+    axis=None,
     options=None,
     return_aux=False,
 ):
@@ -2698,6 +2701,18 @@ def field_line_integrate(
     bs_chunk_size: int or None
         Chunk size to use when evaluating Biot-Savart for the magnetic field. If None,
         evaluates all the source grid points at once. Defaults to None.
+    iota: bool
+        Whether or not to also find the rotational transform of each field line. If
+        True, requires axis to be passed in. iota is computed assuming the poloidal
+        angle is increasing counter-clockwise about the axis as the field line
+        moves along increasing toroidal angle phi.
+    axis: Curve
+        The magnetic axis relative to which the rotational transform is computed. Only
+        required if iota=True. Any closed curve that is single valued in the toroidal
+        angle phi may be used. Curves other than an untransformed ``FourierRZCurve``
+        are refit as a ``FourierRZCurve`` in phi, since the axis position is needed at
+        each toroidal angle along the field line. None of the starting points may
+        lie on the axis.
     options : dict, optional
         Additional arguments to pass to the diffrax diffeqsolve.
     return_aux : bool, optional
@@ -2707,15 +2722,29 @@ def field_line_integrate(
 
     Returns
     -------
-    r, z : ndarray
+    r, z : ndarray of shape [n_phis, n_initial_points]
         arrays of r and z coordinates of the field line, corresponding to the
         input phis
+    iotas : 1-D ndarray of shape [n_initial_points]
+        if iota=True, the rotational transform computed for each field line traced.
     """
     if options is None:
         options = {}
 
     r0, z0, phis = map(jnp.asarray, (r0, z0, phis))
     assert r0.shape == z0.shape, "r0 and z0 must have the same shape"
+    errorif(iota and axis is None, ValueError, "Must pass in an axis if iota=True")
+    if iota:
+        axis = _axis_as_FourierRZ(axis)
+        if not any(isinstance(v, jax.core.Tracer) for v in (r0, z0, phis)):
+            # the poloidal angle about the axis is undefined on the axis itself
+            R_ax, Z_ax, _, _ = _axis_RZ(axis, phis[0])
+            dist = jnp.hypot(r0 - R_ax, z0 - Z_ax)
+            errorif(
+                jnp.any(dist <= 1e-10 * jnp.abs(R_ax)),
+                ValueError,
+                "Starting points for iota computation must not lie on the axis.",
+            )
 
     min_step_size = jnp.where(
         phis[-1] > phis[0], min_step_size, -jnp.abs(min_step_size)
@@ -2747,6 +2776,8 @@ def field_line_integrate(
         use_precomputed_source=use_precomputed_source,
         chunk_size=chunk_size,
         bs_chunk_size=bs_chunk_size,
+        iota=iota,
+        axis=axis,
         options=options,
         return_aux=return_aux,
     )
@@ -2770,6 +2801,8 @@ def _field_line_integrate(
     use_precomputed_source=True,
     chunk_size=None,
     bs_chunk_size=None,
+    iota=False,
+    axis=None,
     return_aux=False,
 ):
     """JIT/AD friendly field line integrator.
@@ -2808,35 +2841,84 @@ def _field_line_integrate(
     x0 = jnp.array([r0, phis[0] * jnp.ones_like(r0), z0]).T
     # scale to make toroidal field (bp) positive
     scale = jnp.sign(field.compute_magnetic_field(x0)[0, 1])
+    if iota:
+        # 4th state variable is the poloidal angle about the axis. Only its
+        # increments are used, so its initial value just needs to be consistent
+        # with the sign convention in _odefun_iota.
+        R_ax, Z_ax, _, _ = _axis_RZ(axis, phis[0])
+        theta0 = -jnp.arctan2(x0[:, 2] - Z_ax, x0[:, 0] - R_ax)
+        x0 = jnp.hstack([x0, theta0[:, None]])
 
     # suppress warnings till its fixed upstream:
     # https://github.com/patrick-kidger/diffrax/issues/445
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="unhashable type")
-        out = vmap_chunked(
-            _intfun_wrapper, in_axes=(0,) + 14 * (None,), chunk_size=chunk_size
-        )(
-            x0,
-            field,
-            params,
-            source_grid,
-            phis,
-            scale,
-            solver,
-            max_steps,
-            min_step_size,
-            saveat,
-            stepsize_controller,
-            event,
-            adjoint,
-            bs_chunk_size,
-            options,
-        )
+        if iota is False:
+            out = vmap_chunked(
+                _intfun_wrapper, in_axes=(0,) + 14 * (None,), chunk_size=chunk_size
+            )(
+                x0,
+                field,
+                params,
+                source_grid,
+                phis,
+                scale,
+                solver,
+                max_steps,
+                min_step_size,
+                saveat,
+                stepsize_controller,
+                event,
+                adjoint,
+                bs_chunk_size,
+                options,
+            )
+        else:
+            out = vmap_chunked(
+                _intfun_wrapper_iota, in_axes=(0,) + 15 * (None,), chunk_size=chunk_size
+            )(
+                x0,
+                field,
+                params,
+                source_grid,
+                phis,
+                scale,
+                solver,
+                max_steps,
+                min_step_size,
+                saveat,
+                stepsize_controller,
+                event,
+                adjoint,
+                bs_chunk_size,
+                options,
+                axis,
+            )
 
     x = out.ys
     x = jnp.where(jnp.isinf(x), jnp.nan, x)
     r = x[:, :, 0].squeeze().T.reshape((phis.size, *rshape))
     z = x[:, :, 2].squeeze().T.reshape((phis.size, *rshape))
+    if iota:
+        theta = x[:, :, 3].squeeze().T.reshape((phis.size, *rshape))
+        # toroidal angle actually traversed by the field line
+        phi = x[:, :, 1].squeeze().T.reshape((phis.size, *rshape))
+        # compute iota = 1/N sum(dtheta_n / dphi_n)
+        # using WBA: iota = 1/normalization * sum(w(n/N) dtheta_n / dphi_n)
+        # where w(x) = exp(-[x(1-x)]^-1) and normalization is the
+        # normalization for that weight fxn. The sum is really from n=0 to N-1
+        # inclusive, but w(0) = 0 so n=0 contributes nothing and is skipped.
+        N = phis.size
+        s = jnp.arange(1, N) / N
+        w = jnp.exp(-1 / (s * (1 - s)))
+        # one fewer entry than theta along the first (phi) axis
+        dtheta_dphi = jnp.diff(theta, axis=0) / jnp.diff(phi, axis=0)
+        iotas = jnp.tensordot(w, dtheta_dphi, axes=1) / jnp.sum(w)
+
+        if return_aux:
+            return r, z, iotas, (out.stats, out.result)
+        else:
+            return r, z, iotas
 
     if return_aux:
         return r, z, (out.stats, out.result)
@@ -2892,6 +2974,115 @@ def _odefun(s, rpz, args):
     return jnp.array(
         [r * br / bp * jnp.sign(bp), jnp.sign(bp), r * bz / bp * jnp.sign(bp)]
     ).squeeze()
+
+
+def _intfun_wrapper_iota(
+    x,
+    field,
+    params,
+    source_grid,
+    phis,
+    scale,
+    solver,
+    max_steps,
+    min_step_size,
+    saveat,
+    stepsize_controller,
+    event,
+    adjoint,
+    bs_chunk_size,
+    options,
+    axis,
+):
+    """Wrapper for field line integration + iota."""
+    return diffeqsolve(
+        terms=ODETerm(_odefun_iota),
+        solver=solver,
+        y0=x,
+        t0=phis[0],
+        t1=phis[-1],
+        saveat=saveat,
+        max_steps=max_steps,
+        dt0=min_step_size,
+        stepsize_controller=stepsize_controller,
+        args=[field, params, scale, source_grid, bs_chunk_size, axis],
+        event=event,
+        adjoint=adjoint,
+        **options,
+    )
+
+
+def _axis_as_FourierRZ(axis):
+    """Return axis as an untransformed FourierRZCurve parameterized by phi.
+
+    Curves of other types (or with a shift/rotation) are evaluated, sorted in
+    toroidal angle and refit, so that s = phi for the returned curve.
+    """
+    if (
+        isinstance(axis, FourierRZCurve)
+        and np.allclose(axis.shift, 0)
+        and np.allclose(axis.rotmat, np.eye(3).flatten())
+    ):
+        return axis
+    N = max(2 * getattr(axis, "N", 0), 24)
+    coords = np.array(axis.compute("x", grid=LinearGrid(N=4 * N), basis="rpz")["x"])
+    coords[:, 1] = np.mod(coords[:, 1], 2 * np.pi)
+    coords = coords[np.argsort(coords[:, 1])]
+    new_axis = FourierRZCurve.from_values(coords, N=N, basis="rpz")
+    # check the refit represents the original curve
+    fit = new_axis.compute("x", grid=LinearGrid(zeta=coords[:, 1]))["x"]
+    err = np.max(np.abs(fit[:, [0, 2]] - coords[:, [0, 2]]))
+    warnif(
+        err > 1e-3 * np.max(np.abs(coords[:, 0])),
+        UserWarning,
+        f"Refitting axis as a FourierRZCurve has max error {err:.3e} m, "
+        "computed iota may be inaccurate.",
+    )
+    return new_axis
+
+
+def _axis_RZ(axis, phi):
+    """R, Z, dR/dphi, dZ/dphi of an untransformed FourierRZCurve at angle phi."""
+    grid = Grid(jnp.zeros((1, 3)).at[0, 2].set(phi), jitable=True)
+    transforms = get_transforms(["x", "x_s"], axis, grid=grid, jitable=True)
+    data = axis.compute(["x", "x_s"], transforms=transforms, params=axis.params_dict)
+    return data["x"][0, 0], data["x"][0, 2], data["x_s"][0, 0], data["x_s"][0, 2]
+
+
+def _odefun_iota(s, rpzt, args):
+    # Note: this function is already jitted by diffeqsolve
+    field, params, scale, source_grid, bs_chunk_size, axis = args
+    r, phi, z = rpzt[0], rpzt[1], rpzt[2]
+    R_ax, Z_ax, R_ax_phi, Z_ax_phi = _axis_RZ(axis, phi)
+    br, bp, bz = (
+        scale
+        * field.compute_magnetic_field(
+            rpzt[:-1],
+            params,
+            basis="rpz",
+            source_grid=source_grid,
+            chunk_size=bs_chunk_size,
+        ).squeeze()
+    )
+
+    dR_ds = r * br / bp * jnp.sign(bp)
+    dphi_ds = jnp.sign(bp)
+    dZ_ds = r * bz / bp * jnp.sign(bp)
+    # delta_X is the position relative to the magnetic axis at the same phi
+    delta_R = r - R_ax
+    delta_Z = z - Z_ax
+    d_delta_R_ds = dR_ds - R_ax_phi * dphi_ds
+    d_delta_Z_ds = dZ_ds - Z_ax_phi * dphi_ds
+    # negative sign bc this is the derivative of arctan(delta_Z/delta_R), and
+    # the arctan angle increases opposite to the DESC poloidal angle
+    # (i.e. CCW field line rotation is decreasing arctan angle,
+    # but increasing DESC poloidal angle).
+    # iota is later computed from the ratio of increments in theta and phi,
+    # so the sign of dphi_ds is accounted for there.
+    dtheta_ds = -(delta_R * d_delta_Z_ds - delta_Z * d_delta_R_ds) / (
+        delta_R**2 + delta_Z**2
+    )
+    return jnp.array([dR_ds, dphi_ds, dZ_ds, dtheta_ds]).squeeze()
 
 
 class OmnigenousField(Optimizable, IOAble):

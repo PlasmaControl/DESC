@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Splines against L=24 Zernike in DESC</title>
+<meta name="claude:search" content="DESC B-spline radial basis compared with Fourier-Zernike L=24 on NCSX, ARIES-CS and HELIOTRON: force error, surface difference, iterations and solve time, including HELIOTRON outright against continuation">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1b2330; --muted: #5b6676; --rule: #d9dee6;
+  --accent: #2a6fc4; --spline: #c8551f; --good: #1b7f5a; --warn: #a8650a; --code-bg: #eceff4;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161d; --surface: #1a2029; --fg: #e6eaf0; --muted: #9aa5b5; --rule: #2e3644;
+    --accent: #6aa8f0; --spline: #f08a55; --good: #4cc79a; --warn: #e2a84a; --code-bg: #232b37;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15.5px; line-height: 1.6; }
+.page { max-width: 980px; margin: 0 auto; padding-block: 40px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 44px; }
+header { display: flex; flex-direction: column; gap: 12px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h1 { font-family: var(--display); font-weight: 600; font-size: clamp(28px, 5vw, 40px); line-height: 1.12; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--display); font-weight: 600; font-size: 22px; line-height: 1.25; margin: 0; text-wrap: balance; }
+h3 { font-family: var(--display); font-weight: 500; font-size: 16.5px; margin: 0; }
+p { margin: 0; max-width: 68ch; }
+.lede { font-size: 17.5px; }
+section { display: flex; flex-direction: column; gap: 16px; }
+ul, ol { margin: 0; padding-left: 1.25em; display: flex; flex-direction: column; gap: 8px; max-width: 72ch; }
+code { font-family: var(--mono); font-size: 0.88em; background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 13.5px; color: var(--muted); }
+.meta b { color: var(--fg); font-weight: 500; }
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; white-space: nowrap; }
+th { font-weight: 600; font-size: 12.5px; letter-spacing: 0.03em; color: var(--muted); }
+tr:last-child td { border-bottom: none; }
+td.num, th.num { text-align: right; }
+tr.ref td { color: var(--muted); }
+.z { color: var(--accent); font-weight: 500; }
+.s { color: var(--spline); font-weight: 500; }
+.note { font-size: 13.5px; color: var(--muted); max-width: 74ch; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.figframe { background: #ffffff; border: 1px solid var(--rule); border-radius: 8px; overflow-x: auto; }
+.figframe img { display: block; width: 100%; min-width: 760px; max-width: none; height: auto; }
+figcaption { font-size: 13.5px; color: var(--muted); max-width: 74ch; }
+.verdict { border-left: 3px solid var(--accent); padding: 4px 0 4px 16px; display: flex; flex-direction: column; gap: 8px; }
+.ideas { display: flex; flex-direction: column; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
+.idea { padding: 16px 18px; border-bottom: 1px solid var(--rule); display: flex; flex-direction: column; gap: 6px; }
+.idea:last-child { border-bottom: none; }
+.idea p { max-width: 76ch; }
+pre { margin: 0; background: var(--code-bg); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.55; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header>
+  <div class="eyebrow">DESC &middot; fixed-boundary equilibrium &middot; high radial resolution</div>
+  <h1>Radial B-splines against Fourier-Zernike L=24</h1>
+  <p class="lede">@@LEDE@@</p>
+  <div class="meta">
+    <span><b>Repository</b> PlasmaControl/DESC</span>
+    <span><b>Branch</b> <code>bspline-highL-comparison</code></span>
+    <span><b>Commit</b> <code>@@COMMIT@@</code></span>
+    <span><b>Machine</b> 4 CPU cores, 15 GB, no GPU</span>
+    <span><b>Date</b> 16 Dec 2026</span>
+  </div>
+</header>
+
+<section>
+  <h2>Setup</h2>
+  <ul>
+    <li><b>References.</b> The L=24 solutions stored in DESC's examples: NCSX and ARIES-CS (M=12, N=8, NFP=3, 1443 modes per coordinate, current prescribed so iota is free) and HELIOTRON (M=12, N=3, NFP=19, 598 modes, iota prescribed).</li>
+    <li><b>Spline basis.</b> <code>BSplineDoubleFourierBasis</code> with the &rho;<sup>m</sup> prefactor (<code>axis_power="full"</code>), uniform intervals, the banded trust-region solver (<code>tr_method="banded"</code>) and the grouped-column Jacobian. <code>radial_cut=0.5</code> drops the radial functions that sit inside &rho; &lt; 0.5&middot;|m|/M for each poloidal mode, and the collocation grid uses fewer poloidal points there to match. <code>nq</code> is the number of radial Gauss points per interval.</li>
+    <li><b>Starting points.</b> NCSX and ARIES-CS start from the stored surfaces (fitted into the spline basis), then solve with the pressure at 0 and then at full value, 15 iterations for the first stage and up to 40 for the second. The Zernike re-solves use the same procedure, so their time is the like-for-like baseline. HELIOTRON starts from DESC's default initial guess for its boundary.</li>
+    <li><b>Measures.</b> Normalized force error is &lang;|F|&rang;<sub>vol</sub> / &lang;|&nabla;B&sup2;/2&mu;<sub>0</sub>|&rang;<sub>vol</sub> on the quadrature grid of twice the reference's grid resolution, the same grid for every run. Surface distance is the largest distance from a solved flux surface to the stored one in the same toroidal plane, over 10 surfaces and 6 planes; it does not depend on how the poloidal angle is parametrized. Profile difference is the largest relative difference in iota (NCSX, ARIES-CS) or toroidal current (HELIOTRON).</li>
+  </ul>
+</section>
+
+@@NCSX@@
+
+@@ARIES@@
+
+@@HELIOTRON@@
+
+<figure>
+  <div class="figframe"><img src="profiles_highL.jpg" alt="Flux-surface force error against rho for NCSX, ARIES-CS and HELIOTRON, comparing the stored L=24 solution, Zernike re-solves and spline solves."></div>
+  <figcaption>Force error on each flux surface against &rho;. The dashed grey line is the stored L=24 solution. @@FIGNOTE@@</figcaption>
+</figure>
+
+@@LESSONS@@
+
+@@VERDICT@@
+
+<section>
+  <h2>Reproducing</h2>
+  <pre>cd bspline_comparison
+# NCSX / ARIES-CS from the stored surfaces
+python experiments.py NCSX p3_L16_cut0.5_nq3 L=16 nq=3 degree=3 axis_power=full cut=0.5 \
+    init=stock pstages=0,1 stage_maxiter=15 maxiter=40 tr=banded
+python experiments.py NCSX zern_L24 basis=zernike L=24 init=stock pstages=0,1 stage_maxiter=15 maxiter=40
+# HELIOTRON from the default guess, outright and with continuation
+python heliotron.py s_direct basis=bspline mode=direct L=16 degree=3 nq=3 cut=0.5 tr=banded maxiter=300
+python heliotron.py s_cont   basis=bspline mode=cont   L=16 degree=3 nq=3 cut=0.5 tr=banded maxiter=100 \
+    pert_order=0 shaping=blend
+python heliotron.py z_direct basis=zernike mode=direct
+python heliotron.py z_cont   basis=zernike mode=cont
+python experiments.py HELIOTRON s_direct --diagnose eq_HELIOTRON_s_direct.h5   # same for z_direct, z_cont, s_cont
+# geometry check, tables, figure
+python surface_distance.py NCSX eq_NCSX_*.h5   # same for ARIES-CS, HELIOTRON
+python make_page_tables.py
+python plot_highL.py profiles_highL.jpg</pre>
+  <p class="note">Results are in <code>experiments_&lt;device&gt;.json</code>, <code>heliotron_runs.json</code>, the <code>exp_*.npz</code> profile files and <code>logs/</code>. The speed-up work is on the branch <code>bspline-speedup</code>, with its results in <code>bspline_comparison/SPEEDUP_RESULTS.md</code> there.</p>
+</section>
+
+</div>
+</body>
+</html>

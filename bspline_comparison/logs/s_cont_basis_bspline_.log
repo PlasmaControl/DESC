@@ -6,7 +6,7 @@ Spectral resolution (L,M,N)=(16,12,3)
 Node resolution (L,M,N)=(48,18,6)
 Boundary ratio = 0.0
 Pressure ratio = 0.5
-Perturbation Order = 1
+Perturbation Order = 0
 Objective: force
 Optimizer: lsq-exact
 ================
@@ -26,5 +26,225 @@ Building objective: axis R self consistency
 Building objective: axis Z self consistency
 Perturbing p_l
 Factorizing linear constraints
-Computing df
-Factoring df
+||dx||/||x|| =  0.000e+00
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 3733
+Number of objectives: 18434
+
+Starting optimization
+Using method: lsq-exact
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 1.878e-08
+         Total delta_x: 6.229e+00
+         Iterations: 100
+         Function evaluations: 117
+         Jacobian evaluations: 101
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      1.348e-02  -->   1.878e-08, 
+Maximum absolute Force error:                                1.010e+05  -->   2.011e+02 (N)
+Minimum absolute Force error:                                3.480e-05  -->   2.022e-04 (N)
+Average absolute Force error:                                2.389e+04  -->   2.715e+01 (N)
+Maximum absolute Force error:                                8.120e-03  -->   1.617e-05 (normalized)
+Minimum absolute Force error:                                2.798e-12  -->   1.626e-11 (normalized)
+Average absolute Force error:                                1.921e-03  -->   2.183e-06 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+================
+Step 3
+================
+Spectral indexing: ansi
+Spectral resolution (L,M,N)=(16,12,3)
+Node resolution (L,M,N)=(48,18,6)
+Boundary ratio = 0.0
+Pressure ratio = 1.0
+Perturbation Order = 0
+Objective: force
+Optimizer: lsq-exact
+================
+Perturbing equilibrium
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Perturbing p_l
+Factorizing linear constraints
+||dx||/||x|| =  0.000e+00
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 3733
+Number of objectives: 18434
+
+Starting optimization
+Using method: lsq-exact
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 1.027e-07
+         Total delta_x: 7.064e+00
+         Iterations: 100
+         Function evaluations: 117
+         Jacobian evaluations: 101
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      1.431e-02  -->   1.027e-07, 
+Maximum absolute Force error:                                1.027e+05  -->   4.105e+02 (N)
+Minimum absolute Force error:                                1.675e-03  -->   5.233e-03 (N)
+Average absolute Force error:                                2.469e+04  -->   5.957e+01 (N)
+Maximum absolute Force error:                                8.261e-03  -->   3.301e-05 (normalized)
+Minimum absolute Force error:                                1.347e-10  -->   4.209e-10 (normalized)
+Average absolute Force error:                                1.986e-03  -->   4.791e-06 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+================
+Step 4
+================
+Spectral indexing: ansi
+Spectral resolution (L,M,N)=(16,12,3)
+Node resolution (L,M,N)=(48,18,6)
+Boundary ratio = 0.25
+Pressure ratio = 1.0
+Perturbation Order = 0
+Objective: force
+Optimizer: lsq-exact
+================
+Perturbing equilibrium
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Perturbing Rb_lmn, Zb_lmn
+Factorizing linear constraints
+||dx||/||x|| =  0.000e+00
+================
+Step 4
+================
+Spectral indexing: ansi
+Spectral resolution (L,M,N)=(16,12,3)
+Node resolution (L,M,N)=(48,18,6)
+Boundary ratio = 0.125
+Pressure ratio = 1.0
+Perturbation Order = 0
+Objective: force
+Optimizer: lsq-exact
+================
+Perturbing equilibrium
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Perturbing Rb_lmn, Zb_lmn
+Factorizing linear constraints
+||dx||/||x|| =  0.000e+00
+================
+Step 4
+================
+Spectral indexing: ansi
+Spectral resolution (L,M,N)=(16,12,3)
+Node resolution (L,M,N)=(48,18,6)
+Boundary ratio = 0.0625
+Pressure ratio = 1.0
+Perturbation Order = 0
+Objective: force
+Optimizer: lsq-exact
+================
+Perturbing equilibrium
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Perturbing Rb_lmn, Zb_lmn
+Factorizing linear constraints
+||dx||/||x|| =  0.000e+00
+================
+Step 4
+================
+Spectral indexing: ansi
+Spectral resolution (L,M,N)=(16,12,3)
+Node resolution (L,M,N)=(48,18,6)
+Boundary ratio = 0.03125
+Pressure ratio = 1.0
+Perturbation Order = 0
+Objective: force
+Optimizer: lsq-exact
+================
+Perturbing equilibrium
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Perturbing Rb_lmn, Zb_lmn
+Factorizing linear constraints
+||dx||/||x|| =  0.000e+00
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 3733
+Number of objectives: 18434
+
+Starting optimization
+Using method: lsq-exact

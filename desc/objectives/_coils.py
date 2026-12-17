@@ -1020,6 +1020,14 @@ class CoilSetMinDistance(_PerCoilJacobianMixin, _Objective):
         Whether to assemble the Jacobian coil by coil (exact, much faster for many
         coils) instead of with automatic differentiation of the whole objective. Only
         used for a CoilSet of coils of one type, with no loss function. Default True.
+    pair_window : int, optional
+        Keep only the ``pair_window`` coils closest to each coil, measured by the
+        closest distance between their points, when computing that coil's minimum
+        distance and its derivatives. The selection is not differentiated. With a hard
+        min the result is unchanged for any ``pair_window >= 1``; with softmin, only
+        the contributions of farther coils are dropped. This makes the Jacobian cost
+        grow linearly instead of quadratically with the number of coils. Applied after
+        ``num_neighbors``. Default None keeps all coils.
 
     """
 
@@ -1035,6 +1043,7 @@ class CoilSetMinDistance(_PerCoilJacobianMixin, _Objective):
         "_fast_jac",
         "_pc_ok",
         "_num_neighbors",
+        "_pair_window",
     ]
 
     _scalar = False
@@ -1059,6 +1068,7 @@ class CoilSetMinDistance(_PerCoilJacobianMixin, _Objective):
         dist_chunk_size=None,
         num_neighbors=None,
         fast_jac=True,
+        pair_window=None,
     ):
         from desc.coils import CoilSet
 
@@ -1071,6 +1081,7 @@ class CoilSetMinDistance(_PerCoilJacobianMixin, _Objective):
         self._fast_jac = fast_jac
         self._pc_ok = False
         self._num_neighbors = num_neighbors
+        self._pair_window = pair_window
         errorif(
             not isinstance(coil, CoilSet),
             ValueError,
@@ -1140,34 +1151,65 @@ class CoilSetMinDistance(_PerCoilJacobianMixin, _Objective):
         min_dist_per_coil = vmap_chunked(body, chunk_size=self._dist_chunk_size)(k)
         return min_dist_per_coil
 
-    def _row(self, k, pts):
-        """Minimum distance from physical coil k to the other coils."""
+    def _partners(self, k, pts):
+        """Indices of the coils that physical coil k is compared with."""
         num_coils = self.dim_f
-        coil_pts = pts[k]
         if self._num_neighbors is not None and self._num_neighbors < num_coils - 1:
             centroids = jnp.mean(pts, axis=1)  # (num_coils, 3)
             centroid_dists = safenorm(centroids[:, None] - centroids[None, :], axis=-1)
             centroid_dists = centroid_dists.at[jnp.diag_indices(num_coils)].set(jnp.inf)
-            neighbors_idx = jax.lax.stop_gradient(
-                jnp.argsort(centroid_dists[k])[: self._num_neighbors]
-            )
-            other_pts = pts[neighbors_idx]
+            idx = jnp.argsort(centroid_dists[k])[: self._num_neighbors]
         else:  # consider all other coils
-            other_pts = jnp.delete(pts, k, axis=0, assume_unique_indices=True)
+            idx = jnp.delete(
+                jnp.arange(num_coils), k, axis=0, assume_unique_indices=True
+            )
+        if self._pair_window is not None and self._pair_window < idx.size:
+            # keep the coils whose closest point pair is nearest
+            a, b = pts[k], pts[idx]  # (q, 3), (n, q, 3)
+            d2 = (
+                jnp.sum(a**2, axis=-1)[None, :, None]
+                + jnp.sum(b**2, axis=-1)[:, None, :]
+                - 2 * jnp.einsum("qa,npa->nqp", a, b)
+            )
+            d2 = jnp.min(d2, axis=(1, 2))
+            idx = idx[jax.lax.top_k(-d2, self._pair_window)[1]]
+        return jax.lax.stop_gradient(idx)
+
+    def _row_pts(self, coil_pts, other_pts):
+        """Minimum distance from the points of one coil to those of other coils."""
         dist = safenorm(coil_pts[None, :, None] - other_pts[:, None], axis=-1)
         if self._use_softmin:
             return softmin(dist, self._softmin_alpha)
         return jnp.min(dist)
+
+    def _row(self, k, pts):
+        """Minimum distance from physical coil k to the other coils."""
+        return self._row_pts(pts[k], pts[self._partners(k, pts)])
 
     def _pc_unscaled_and_jac(self, params, constants):
         coilset = constants["coilset"]
         pts, dX, (C, dim_c) = self._pc_positions(coilset, constants["grid"], params)
         coil_map = constants["coil_map"]
 
+        num_coils = self.dim_f
+        pruned = (
+            self._num_neighbors is not None and self._num_neighbors < num_coils - 1
+        ) or (self._pair_window is not None and self._pair_window < num_coils - 1)
+
         def row(k):
-            f, G = jax.value_and_grad(self._row, argnums=1)(k, pts)  # G: (P, q, 3)
-            H = jnp.einsum("lqa,lqai->li", G, dX)  # (P, dim_c)
-            return f, jax.ops.segment_sum(H, coil_map, num_segments=C).ravel()
+            if not pruned:  # every coil enters every row
+                f, G = jax.value_and_grad(self._row, argnums=1)(k, pts)  # (P, q, 3)
+                H = jnp.einsum("lqa,lqai->li", G, dX)  # (P, dim_c)
+                return f, jax.ops.segment_sum(H, coil_map, num_segments=C).ravel()
+            # only coil k and its partners enter row k
+            idx = self._partners(k, pts)
+            f, (g0, g1) = jax.value_and_grad(self._row_pts, argnums=(0, 1))(
+                pts[k], pts[idx]
+            )
+            H0 = jnp.einsum("qa,qai->i", g0, dX[k])  # (dim_c,)
+            H1 = jnp.einsum("lqa,lqai->li", g1, dX[idx])  # (num_partners, dim_c)
+            Jk = jnp.zeros((C, dim_c)).at[coil_map[k]].add(H0)
+            return f, Jk.at[coil_map[idx]].add(H1).ravel()
 
         f, J = vmap_chunked(row, chunk_size=self._dist_chunk_size)(
             jnp.arange(self.dim_f)
@@ -1241,6 +1283,12 @@ class PlasmaCoilSetDistanceBound(_PerCoilJacobianMixin, _Objective):
         Whether to assemble the Jacobian coil by coil (exact, much faster for many
         coils) instead of with automatic differentiation of the whole objective. Only
         used for a CoilSet of coils of one type, with no loss function. Default True.
+    point_window : int, optional
+        For each coil point, keep only the ``point_window`` nearest plasma points when
+        computing distances and their derivatives. The selection is not
+        differentiated. With a hard min/max the result is unchanged for any
+        ``point_window >= 1``; with softmin, only the contributions of farther plasma
+        points are dropped. Default None keeps all plasma points.
 
     """
 
@@ -1257,6 +1305,7 @@ class PlasmaCoilSetDistanceBound(_PerCoilJacobianMixin, _Objective):
         "_dist_chunk_size",
         "_fast_jac",
         "_pc_ok",
+        "_point_window",
     ]
 
     _scalar = False
@@ -1285,6 +1334,7 @@ class PlasmaCoilSetDistanceBound(_PerCoilJacobianMixin, _Objective):
         softmin_alpha=1.0,
         dist_chunk_size=None,
         fast_jac=True,
+        point_window=None,
     ):
         if target is None and bounds is None:
             bounds = (0, 1)
@@ -1304,6 +1354,7 @@ class PlasmaCoilSetDistanceBound(_PerCoilJacobianMixin, _Objective):
         self._softmin_alpha = softmin_alpha
         self._dist_chunk_size = dist_chunk_size
         self._fast_jac = fast_jac
+        self._point_window = point_window
         self._pc_ok = False
         errorif(eq_fixed and coils_fixed, ValueError, "Cannot fix both eq and coil")
         things = []
@@ -1469,8 +1520,19 @@ class PlasmaCoilSetDistanceBound(_PerCoilJacobianMixin, _Objective):
 
     def _row(self, coil_pts, plasma_pts):
         """Min and/or max distance from one physical coil to the plasma."""
-        # dist btwn all pts; shape(plasma_grid.num_nodes,coil_grid.num_nodes)
-        dist = safenorm(coil_pts[None, :, :] - plasma_pts[:, None, :], axis=-1)
+        if self._point_window is not None and self._point_window < plasma_pts.shape[0]:
+            # nearest plasma points to each coil point; shape(window,coil_nodes,3)
+            d2 = (
+                jnp.sum(coil_pts**2, axis=-1)[:, None]
+                + jnp.sum(plasma_pts**2, axis=-1)[None, :]
+                - 2 * coil_pts @ plasma_pts.T
+            )
+            idx = jax.lax.stop_gradient(jax.lax.top_k(-d2, self._point_window)[1])
+            plasma_pts = jnp.swapaxes(plasma_pts[idx], 0, 1)
+        else:
+            plasma_pts = plasma_pts[:, None, :]
+        # dist btwn pts; shape(plasma_grid.num_nodes or window,coil_grid.num_nodes)
+        dist = safenorm(coil_pts[None, :, :] - plasma_pts, axis=-1)
         if self._use_softmin:
             # minimum over plasma points, then max over coil points
             max = softmax(
@@ -1566,6 +1628,12 @@ class PlasmaCoilSetMinDistance(PlasmaCoilSetDistanceBound):
         Whether to assemble the Jacobian coil by coil (exact, much faster for many
         coils) instead of with automatic differentiation of the whole objective. Only
         used for a CoilSet of coils of one type, with no loss function. Default True.
+    point_window : int, optional
+        For each coil point, keep only the ``point_window`` nearest plasma points when
+        computing distances and their derivatives. The selection is not
+        differentiated. With a hard min the result is unchanged for any
+        ``point_window >= 1``; with softmin, only the contributions of farther plasma
+        points are dropped. Default None keeps all plasma points.
 
     """
 
@@ -1601,6 +1669,7 @@ class PlasmaCoilSetMinDistance(PlasmaCoilSetDistanceBound):
         softmin_alpha=1.0,
         dist_chunk_size=None,
         fast_jac=True,
+        point_window=None,
     ):
         if target is None and bounds is None:
             bounds = (1, np.inf)
@@ -1625,6 +1694,7 @@ class PlasmaCoilSetMinDistance(PlasmaCoilSetDistanceBound):
             softmin_alpha=softmin_alpha,
             dist_chunk_size=dist_chunk_size,
             fast_jac=fast_jac,
+            point_window=point_window,
         )
 
 

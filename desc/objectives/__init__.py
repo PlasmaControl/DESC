@@ -18,6 +18,7 @@ from ._coils import (
     SurfaceQuadraticFlux,
     ToroidalFlux,
 )
+from ._angle import SpectralCondensation, StarLikeAngle
 from ._equilibrium import (
     CurrentDensity,
     Energy,

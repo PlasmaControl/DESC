@@ -110,13 +110,39 @@ def solve(maxiter=maxiter):
     return time.time() - t0, int(res["nit"]), float(res["cost"])
 
 
-t_solve, nit, hist = 0.0, 0, []
-dt, it, cost = solve()
-t_solve += dt
-nit += it
-hist.append(dict(step=0, time=dt, nit=it, cost=cost))
-print(json.dumps(hist[-1]), flush=True)
-for k in range(1, npic + 1):
+# checkpoint after every solve, so a killed run can resume (resume=1); times add up
+ckpt = os.path.join(outdir, f"ckpt_RQA_{label}")
+t_solve, nit, hist, wall_prev, rss_prev, k0 = 0.0, 0, [], 0.0, 0.0, 1
+if opts.get("resume") == "1" and os.path.exists(ckpt + ".json"):
+    st = json.load(open(ckpt + ".json"))
+    import desc.io
+
+    e0 = desc.io.load(ckpt + ".h5")
+    eq.R_lmn, eq.Z_lmn, eq.L_lmn, eq.c_l = e0.R_lmn, e0.Z_lmn, e0.L_lmn, e0.c_l
+    t_solve, nit, hist = st["t_solve"], st["nit"], st["hist"]
+    wall_prev, rss_prev, k0 = st["wall"], st["rss"], st["next_step"]
+    print("resumed at step", k0, flush=True)
+T_RUN = time.time()
+
+
+def checkpoint(next_step):
+    eq.save(ckpt + ".h5")
+    json.dump(dict(t_solve=t_solve, nit=nit, hist=hist, next_step=next_step,
+                   wall=wall_prev + time.time() - (T_START if wall_prev == 0 else T_RUN),
+                   rss=max(rss_prev, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                           / 1e6)), open(ckpt + ".json", "w"))
+
+
+if k0 == 1 and not hist:
+    dt, it, cost = solve()
+    t_solve += dt
+    nit += it
+    hist.append(dict(step=0, time=dt, nit=it, cost=cost))
+    print(json.dumps(hist[-1]), flush=True)
+    checkpoint(1)
+for k in range(k0, npic + 1):
+    if hist and hist[-1].get("last"):
+        break
     d = eq.compute("current Redl", grid=bgrid, helicity=(1, 0))
     cur = bgrid.compress(d["current Redl"])
     new = np.pad(np.linalg.lstsq(XX, cur, rcond=None)[0], (2, 0))
@@ -127,8 +153,9 @@ for k in range(1, npic + 1):
     dt, it, cost = solve(maxiter if last else picmaxiter)
     t_solve += dt
     nit += it
-    hist.append(dict(step=k, change=change, time=dt, nit=it, cost=cost))
+    hist.append(dict(step=k, change=change, time=dt, nit=it, cost=cost, last=last))
     print(json.dumps(hist[-1]), flush=True)
+    checkpoint(k + 1)
     if last:
         break
 
@@ -137,10 +164,11 @@ eq.save(fname)
 qg = QuadratureGrid(2 * ref.L_grid + 8, 2 * ref.M_grid, 2 * ref.N_grid, ref.NFP)
 dq = eq.compute(["<|F|>_vol", "<|grad(|B|^2)|/2mu0>_vol"], grid=qg)
 row = dict(label=label, opts=opts, K=K, dim_x=int(eq.R_basis.num_modes + eq.Z_basis.num_modes
-           + eq.L_basis.num_modes), wall=time.time() - T_START, solve=t_solve, nit=nit,
+           + eq.L_basis.num_modes), wall=wall_prev + time.time() - (T_START if wall_prev == 0 else T_RUN),
+           resumed=wall_prev > 0, solve=t_solve, nit=nit,
            picard=len(hist) - 1, picard_change=hist[-1].get("change"),
            F_norm=float(dq["<|F|>_vol"] / dq["<|grad(|B|^2)|/2mu0>_vol"]),
-           peak_rss_GB=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6,
+           peak_rss_GB=max(rss_prev, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6),
            file=os.path.relpath(fname, HERE), history=hist)
 print(json.dumps(row), flush=True)
 with open(os.path.join(HERE, "reactor_qa_runs.json"), "a") as f:

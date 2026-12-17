@@ -45,5 +45,34 @@
    "tr": "banded",
    "maxiter": "300"
   }
+ },
+ {
+  "label": "s_cont",
+  "basis": "bspline",
+  "mode": "cont",
+  "L": 16,
+  "modes": 1314,
+  "F_norm": 0.0010811037872080623,
+  "total_time_s": 4297.453376531601,
+  "iterations": 700,
+  "solves": 7,
+  "steps": 7,
+  "nested": true,
+  "opts": {
+   "L": "16",
+   "degree": "3",
+   "nq": "3",
+   "cut": "0.5",
+   "tr": "banded",
+   "maxiter": "100",
+   "pres_step": "0.5",
+   "bdry_step": "0.25",
+   "pert_order": "0",
+   "shaping": "blend",
+   "resume_stage": "pressure",
+   "resume_from": "eq_HELIOTRON_s_cont_pressure.h5",
+   "prior_s": "1874",
+   "prior_nit": "100,100,100"
+  }
  }
 ]

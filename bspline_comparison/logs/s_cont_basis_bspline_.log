@@ -59,3 +59,111 @@ Number of objectives: 18434
 
 Starting optimization
 Using method: lsq-exact
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 1.132e-07
+         Total delta_x: 2.994e+00
+         Iterations: 100
+         Function evaluations: 115
+         Jacobian evaluations: 101
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      1.003e-01  -->   1.132e-07, 
+Maximum absolute Force error:                                7.451e+05  -->   6.859e+02 (N)
+Minimum absolute Force error:                                4.749e+00  -->   2.186e-03 (N)
+Average absolute Force error:                                6.881e+04  -->   6.917e+01 (N)
+Maximum absolute Force error:                                5.993e-02  -->   5.516e-05 (normalized)
+Minimum absolute Force error:                                3.819e-07  -->   1.758e-10 (normalized)
+Average absolute Force error:                                5.534e-03  -->   5.563e-06 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+shaping step to boundary ratio 0.75: nested True
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 3733
+Number of objectives: 18434
+
+Starting optimization
+Using method: lsq-exact
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 2.241e-07
+         Total delta_x: 8.482e+00
+         Iterations: 100
+         Function evaluations: 129
+         Jacobian evaluations: 101
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      1.852e-01  -->   2.241e-07, 
+Maximum absolute Force error:                                1.489e+06  -->   1.765e+03 (N)
+Minimum absolute Force error:                                3.455e-01  -->   5.870e-05 (N)
+Average absolute Force error:                                8.836e+04  -->   1.051e+02 (N)
+Maximum absolute Force error:                                1.198e-01  -->   1.419e-04 (normalized)
+Minimum absolute Force error:                                2.778e-08  -->   4.721e-12 (normalized)
+Average absolute Force error:                                7.107e-03  -->   8.451e-06 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+shaping step to boundary ratio 1.0: nested True
+Building objective: force
+Precomputing transforms
+Building objective: lcfs R
+Building objective: lcfs Z
+Building objective: fixed Psi
+Building objective: fixed pressure
+Building objective: fixed iota
+Building objective: fixed sheet current
+Building objective: self_consistency R
+Building objective: self_consistency Z
+Building objective: lambda gauge
+Building objective: axis R self consistency
+Building objective: axis Z self consistency
+Number of parameters: 3733
+Number of objectives: 18434
+
+Starting optimization
+Using method: lsq-exact
+Warning: Maximum number of iterations has been exceeded.
+         Current function value: 1.186e-06
+         Total delta_x: 9.069e+00
+         Iterations: 100
+         Function evaluations: 135
+         Jacobian evaluations: 101
+==============================================================================================================
+                                                                 Start  -->   End
+Total (sum of squares):                                      4.471e-01  -->   1.186e-06, 
+Maximum absolute Force error:                                2.512e+06  -->   6.017e+03 (N)
+Minimum absolute Force error:                                3.428e+00  -->   4.237e-03 (N)
+Average absolute Force error:                                1.287e+05  -->   2.176e+02 (N)
+Maximum absolute Force error:                                2.020e-01  -->   4.839e-04 (normalized)
+Minimum absolute Force error:                                2.757e-07  -->   3.407e-10 (normalized)
+Average absolute Force error:                                1.035e-02  -->   1.750e-05 (normalized)
+R boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Z boundary error:                                            0.000e+00  -->   0.000e+00 (m)
+Fixed Psi error:                                             0.000e+00  -->   0.000e+00 (Wb)
+Fixed pressure profile error:                                0.000e+00  -->   0.000e+00 (Pa)
+Fixed iota profile error:                                    0.000e+00  -->   0.000e+00 (dimensionless)
+Fixed sheet current error:                                   0.000e+00  -->   0.000e+00 (~)
+==============================================================================================================
+
+{"label": "s_cont", "basis": "bspline", "mode": "cont", "L": 16, "modes": 1314, "F_norm": 0.0010811037872080623, "total_time_s": 4297.453376531601, "iterations": 700, "solves": 7, "steps": 7, "nested": true, "opts": {"L": "16", "degree": "3", "nq": "3", "cut": "0.5", "tr": "banded", "maxiter": "100", "pres_step": "0.5", "bdry_step": "0.25", "pert_order": "0", "shaping": "blend", "resume_stage": "pressure", "resume_from": "eq_HELIOTRON_s_cont_pressure.h5", "prior_s": "1874", "prior_nit": "100,100,100"}}

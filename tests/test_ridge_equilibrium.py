@@ -600,7 +600,7 @@ def test_ridge_constraints_compatible(eq):
         con = ObjectiveFunction(maybe_add_self_consistency(eq, constraints))
         con.build(verbose=0)
         with warnings.catch_warnings():
-            warnings.filterwarnings("error", message=".*is not satisfied.*")
+            warnings.filterwarnings("error", message=".*\n.*\nIncompatible")
             factorize_linear_constraints(con, con)
 
 

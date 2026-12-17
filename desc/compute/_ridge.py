@@ -659,6 +659,12 @@ class TiedLambdaRings(IOAble):
             ValueError,
             "The tied lambda is not defined on the magnetic axis.",
         )
+        errorif(
+            np.any(np.asarray(grid.nodes)[:, 0] >= 1),
+            NotImplementedError,
+            "The tied lambda is not implemented at rho = 1: the ring rule "
+            "(default_ring_rule) has no finite ring there. Use nodes with rho < 1.",
+        )
         nodes = np.asarray(grid.nodes)
         iota_b, T = eq.iota_b, 2 * np.pi / eq.NFP
         levels, order, shapes = [], [], []

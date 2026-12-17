@@ -16,7 +16,9 @@ from desc.coils import (
     SplineXYZCoil,
 )
 from desc.compute import data_index
+from desc.compute._ridge import UNTIED_LAMBDA_KEYS
 from desc.compute.utils import _grow_seeds
+from desc.equilibrium import RidgeEquilibrium
 from desc.examples import get
 from desc.geometry import (
     FourierPlanarCurve,
@@ -34,6 +36,7 @@ from desc.magnetic_fields import (
     FourierCurrentPotentialField,
     OmnigenousField,
 )
+from desc.profiles import PowerSeriesProfile
 from desc.utils import ResolutionWarning, apply, errorif, xyz2rpz, xyz2rpz_vec
 
 OLD_FINUFFT = Version(jax_finufft.__version__) <= Version("1.2.0")
@@ -127,9 +130,22 @@ def test_compute_everything():
         "modes_R": [[0, 0], [1, 0], [0, 1]],
         "modes_Z": [[-1, 0], [0, -1]],
     }
+    ridge_surface = FourierRZToroidalRidgeSurface(
+        R_lmn=[10, 1, 0.2, 0.1],
+        Z_lmn=[-2, -0.2, 0.1],
+        modes_R=[[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]],
+        modes_Z=[[-1, 0, 0], [0, -1, 0], [0, 0, 2]],
+        m_b=3,
+        n_b=1,
+        gamma=0.75,
+    )
     things = {
         # equilibria
         "desc.equilibrium.equilibrium.Equilibrium": get("W7-X"),
+        # iota(1) must equal iota_b = NFP n_b / m_b = 1/3
+        "desc.equilibrium.equilibrium.RidgeEquilibrium": RidgeEquilibrium(
+            ridge_surface, iota=PowerSeriesProfile([1 / 3])
+        ),
         # curves
         "desc.geometry.curve.FourierXYZCurve": FourierXYZCurve(
             X_n=[5, 10, 2], Y_n=[1, 2, 3], Z_n=[-4, -5, -6]
@@ -153,15 +169,7 @@ def test_compute_everything():
         "desc.geometry.surface.ZernikeRZToroidalSection": ZernikeRZToroidalSection(
             **elliptic_cross_section_with_torsion
         ),
-        "desc.geometry.surface.FourierRZToroidalRidgeSurface": FourierRZToroidalRidgeSurface(  # noqa:E501
-            R_lmn=[10, 1, 0.2, 0.1],
-            Z_lmn=[-2, -0.2, 0.1],
-            modes_R=[[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]],
-            modes_Z=[[-1, 0, 0], [0, -1, 0], [0, 0, 2]],
-            m_b=3,
-            n_b=1,
-            gamma=0.75,
-        ),
+        "desc.geometry.surface.FourierRZToroidalRidgeSurface": ridge_surface,
         # magnetic fields
         "desc.magnetic_fields._current_potential.CurrentPotentialField": CurrentPotentialField(  # noqa:E501
             **elliptic_cross_section_with_torsion,
@@ -235,8 +243,18 @@ def test_compute_everything():
         sym=False,
         axis=True,
     )
+    # the tied lambda of a RidgeEquilibrium is not defined on the axis, and its ring
+    # rule needs rho < 1, so this grid has 0 < rho < 1
+    ridgegrid = LinearGrid(
+        rho=np.linspace(0.2, 0.95, 4),
+        M=5,
+        N=5,
+        NFP=things["desc.equilibrium.equilibrium.RidgeEquilibrium"].NFP,
+        sym=things["desc.equilibrium.equilibrium.RidgeEquilibrium"].sym,
+    )
     grid = {
         "desc.equilibrium.equilibrium.Equilibrium": {"grid": eqgrid},
+        "desc.equilibrium.equilibrium.RidgeEquilibrium": {"grid": ridgegrid},
         "desc.geometry.curve.FourierXYZCurve": {"grid": curvegrid1},
         "desc.geometry.curve.FourierRZCurve": {"grid": curvegrid2},
         "desc.geometry.curve.FourierPlanarCurve": {"grid": curvegrid1},
@@ -270,6 +288,11 @@ def test_compute_everything():
                 )
 
             names -= _grow_seeds(p, set(filter(need_special, names)), names)
+            if p == "desc.equilibrium.equilibrium.RidgeEquilibrium":
+                # the tied lambda does not provide every derivative of lambda
+                # (see desc.compute._ridge), so drop the missing derivatives and
+                # every quantity that depends on them
+                names -= _grow_seeds(p, names & UNTIED_LAMBDA_KEYS, names)
 
             this_branch_data_rpz[p] = things[p].compute(
                 list(names), **grid.get(p, {}), basis="rpz"

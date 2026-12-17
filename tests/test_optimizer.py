@@ -1266,6 +1266,8 @@ def test_auglag():
     )
 
     # mixing fixed and adaptive scales should not change the solution
+    # tolerances are looser because with fixed scales this problem can stall at
+    # roundoff before reaching tighter ones
     x_scale = np.where(np.arange(n) % 2, 1.0, 0.0)
     out5 = fmin_auglag(
         fun,
@@ -1278,8 +1280,8 @@ def test_auglag():
         x_scale=x_scale,
         ftol=0,
         xtol=1e-8,
-        gtol=1e-8,
-        ctol=1e-8,
+        gtol=1e-6,
+        ctol=1e-6,
         verbose=3,
         maxiter=None,
         options={"initial_multipliers": "least_squares"},
@@ -1294,8 +1296,8 @@ def test_auglag():
         x_scale=x_scale,
         ftol=0,
         xtol=1e-8,
-        gtol=1e-8,
-        ctol=1e-8,
+        gtol=1e-6,
+        ctol=1e-6,
         verbose=3,
         maxiter=None,
         options={"initial_multipliers": "least_squares", "tr_method": "cho"},

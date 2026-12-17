@@ -7,3 +7,6 @@ eq_ARIES-CS_p3_L16_cut0.5_nq3.h5         max 1.04e-02 m   by rho: 4.3e-03 2.9e-0
 eq_HELIOTRON_z_direct.h5                 max 1.85e-03 m   by rho: 1.9e-03 1.4e-03 7.5e-04 3.0e-04 1.5e-04 1.2e-04 5.2e-05 8.2e-05 7.2e-05 1.7e-04
 eq_HELIOTRON_z_cont.h5                   max 1.69e-03 m   by rho: 1.7e-03 1.1e-03 6.1e-04 4.0e-04 2.0e-04 1.6e-04 1.2e-04 1.2e-04 1.1e-04 1.3e-04
 eq_HELIOTRON_s_direct.h5                 max 5.10e-02 m   by rho: 5.1e-02 3.8e-02 2.2e-02 9.5e-03 3.1e-03 2.0e-03 1.3e-03 1.0e-03 8.8e-04 6.6e-04
+eq_NCSX_zern_L16.h5                      max 8.50e-04 m   by rho: 8.5e-04 5.8e-04 3.4e-04 2.0e-04 1.8e-04 2.8e-04 4.5e-04 5.0e-04 4.0e-04 2.6e-04
+eq_NCSX_p5_L12_cut0.5_nq4.h5             max 5.70e-03 m   by rho: 5.7e-03 4.5e-03 2.8e-03 1.2e-03 6.7e-04 4.6e-04 3.9e-04 1.1e-03 1.9e-03 1.3e-03
+eq_HELIOTRON_s_cont.h5                   max 5.30e-02 m   by rho: 5.3e-02 3.4e-02 1.9e-02 8.3e-03 3.0e-03 1.6e-03 1.4e-03 6.8e-04 6.1e-04 8.4e-04

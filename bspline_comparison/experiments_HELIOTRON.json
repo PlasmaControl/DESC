@@ -163,5 +163,17 @@
   "basis": "bspline",
   "L": 16,
   "modes": 1314
+ },
+ {
+  "label": "s_cont",
+  "F_norm": 0.0010811037872080623,
+  "dR_max": 0.05295247397534908,
+  "dZ_max": 0.042405610550369816,
+  "daxis_R": -0.061343260908513386,
+  "free_profile": "current",
+  "dprofile_max_rel": 0.0027650781733634926,
+  "basis": "bspline",
+  "L": 16,
+  "modes": 1314
  }
 ]

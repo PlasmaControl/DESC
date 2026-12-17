@@ -31,7 +31,11 @@ for ax, (dev, sub, runs) in zip(axes, panels):
     ax.set_title(f"{dev} ({sub})", fontsize=11)
     ax.set_xlabel(r"$\rho$")
     ax.grid(alpha=0.3, which="both")
-    ax.legend(fontsize=8, frameon=False)
+    if dev == "HELIOTRON":
+        ax.set_ylim(1.5e-5, None)
+        ax.legend(fontsize=7.5, frameon=False, loc="lower center", ncol=2)
+    else:
+        ax.legend(fontsize=8, frameon=False)
 axes[0].set_ylabel("normalized force error on surface")
 fig.tight_layout()
 fig.savefig(sys.argv[1], dpi=130, pil_kwargs={"quality": 88})

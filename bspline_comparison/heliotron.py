@@ -7,8 +7,10 @@ Keys: M, N [reference values; lower them only for quick tests], L [24 for Zernik
 nq [3] Gauss points per interval, axis_power [full], cut [0] (radial_cut),
 tr [qr or banded], maxiter [300 direct, 100 per continuation step],
 pres_step [0.5], bdry_step [0.25], mres_step [6] (Zernike continuation only),
-pert_order [2] (spline continuation), resume_from, vacuum_s, vacuum_nit (spline continuation
-restarted from its saved vacuum step).
+shaping [perturb or blend] and pert_order [2] (spline continuation), resume_from, resume_stage [vacuum, pressure, or shape: the last
+checkpoint of the blended shaping], prior_s,
+prior_nit (spline continuation restarted from a saved stage; vacuum_s and vacuum_nit are
+older names for prior_s and prior_nit).
 
 Zernike continuation is DESC's solve_continuation_automatic (vacuum tokamak with
 poloidal resolution steps, then pressure, then 3D shaping). B-spline equilibria cannot
@@ -39,7 +41,7 @@ from desc.continuation import (  # noqa: E402
     solve_continuation_automatic,
 )
 from desc.equilibrium import EquilibriaFamily, Equilibrium  # noqa: E402
-from desc.grid import QuadratureGrid  # noqa: E402
+from desc.grid import LinearGrid, QuadratureGrid  # noqa: E402
 
 label = sys.argv[1]
 opts = dict(a.split("=") for a in sys.argv[2:])
@@ -98,6 +100,43 @@ def solve(self, *args, **kwargs):
 
 Equilibrium.solve = solve
 
+def shape_by_blending(eq_full, fam, step, maxiter, ratio=0.0):
+    """Add the non-axisymmetric boundary in steps, blending each change inward."""
+    prev = fam[-1]
+    full = eq_full.surface
+    axisym = np.where(full.R_basis.modes[:, 2] == 0, 1.0, 0.0)
+    axisymZ = np.where(full.Z_basis.modes[:, 2] == 0, 1.0, 0.0)
+    igrid = LinearGrid(rho=np.linspace(0, 1, 6 * prev.L + 12)[1:], M=2 * prev.M,
+                       N=2 * prev.N, NFP=prev.NFP)
+    rho = igrid.nodes[:, 0]
+    AR = full.R_basis.evaluate(igrid.nodes)
+    AZ = full.Z_basis.evaluate(igrid.nodes)
+    wR = rho[:, None] ** np.abs(full.R_basis.modes[None, :, 1])
+    wZ = rho[:, None] ** np.abs(full.Z_basis.modes[None, :, 1])
+    while ratio < 1 - 1e-12:
+        new_ratio = min(1.0, ratio + step)
+        dR = (new_ratio - ratio) * full.R_lmn * (1 - axisym)
+        dZ = (new_ratio - ratio) * full.Z_lmn * (1 - axisymZ)
+        d = prev.compute(["R", "Z", "lambda"], grid=igrid)
+        eqk = prev.copy()
+        surf = prev.surface.copy()
+        surf.R_lmn = full.R_lmn * (axisym + new_ratio * (1 - axisym))
+        surf.Z_lmn = full.Z_lmn * (axisymZ + new_ratio * (1 - axisymZ))
+        eqk.surface = surf
+        eqk.set_initial_guess(igrid, d["R"] + (np.asarray(AR) * wR) @ dR,
+                              d["Z"] + (np.asarray(AZ) * wZ) @ dZ, d["lambda"])
+        eqk.axis = eqk.get_axis()
+        print(f"shaping step to boundary ratio {new_ratio}: nested {eqk.is_nested()}", flush=True)
+        eqk.solve(maxiter=maxiter, verbose=1, **tol)
+        fam.append(eqk)
+        prev, ratio = eqk, new_ratio
+        # checkpoint, so a restart can go on from here (resume_stage=shape)
+        eqk.save(f"eq_HELIOTRON_{label}_shape.h5")
+        json.dump(dict(ratio=ratio, elapsed_s=time.time() - t0, nits=nits),
+                  open(f"heliotron_{label}_checkpoint.json", "w"))
+    return fam
+
+
 t0 = time.time()
 steps = 1
 if mode == "direct":
@@ -126,22 +165,44 @@ else:
     eq0.pressure = pres
     eq0.set_initial_guess()
     maxiter = int(opts.get("maxiter", 100))
-    if "resume_from" in opts:
-        # restart after the vacuum step from its saved solution; its solve time and
-        # iteration count (vacuum_s, vacuum_nit) are added to the totals
+    stage = opts.get("resume_stage", "vacuum")
+    start_ratio = 0.0
+    if stage == "shape":
+        # restart from the last shaping checkpoint, with its time and iterations
+        ck = json.load(open(f"heliotron_{label}_checkpoint.json"))
+        eq0 = desc.io.load(f"eq_HELIOTRON_{label}_shape.h5")
+        t0 -= ck["elapsed_s"]
+        nits.extend(ck["nits"])
+        start_ratio = ck["ratio"]
+    elif "resume_from" in opts:
+        # restart from a saved stage (resume_stage: vacuum, the default, or pressure);
+        # the time and iterations already spent (vacuum_s or prior_s, and vacuum_nit or
+        # prior_nit, a comma-separated list per solve) are added to the totals
         eq0 = desc.io.load(opts["resume_from"])
-        t0 -= float(opts["vacuum_s"])
-        nits.append(int(opts["vacuum_nit"]))
+        t0 -= float(opts.get("prior_s", opts.get("vacuum_s", 0)))
+        nits.extend(int(n) for n in str(opts.get("prior_nit", opts.get("vacuum_nit", ""))).split(",") if n)
     else:
         eq0.solve(maxiter=maxiter, verbose=1, **tol)
         eq0.save(f"eq_HELIOTRON_{label}_vacuum.h5")
     fam = EquilibriaFamily(eq0)
     kw = dict(objective="force", optimizer="lsq-exact", pert_order=int(opts.get("pert_order", 2)),
               maxiter=maxiter, verbose=1, **tol)
-    fam = _add_pressure(eq, fam, float(opts.get("pres_step", 0.5)), **kw)
-    fam[-1].save(f"eq_HELIOTRON_{label}_pressure.h5")
-    fam = _add_shaping(eq, fam, float(opts.get("bdry_step", 0.25)), **kw)
-    final, steps = fam[-1], len(fam)
+    if stage == "vacuum":
+        fam = _add_pressure(eq, fam, float(opts.get("pres_step", 0.5)), **kw)
+        fam[-1].save(f"eq_HELIOTRON_{label}_pressure.h5")
+    if opts.get("shaping", "perturb") == "blend":
+        # 3D shaping without DESC's perturbation step (which does not fit in memory at
+        # this size, and without which the boundary steps leave crossed surfaces): each
+        # step moves the boundary by bdry_step of its non-axisymmetric part and carries
+        # the change into the interior as rho^|m| times the boundary change of each
+        # (m, n) mode, fitted to the basis, before solving.
+        fam = shape_by_blending(eq, fam, float(opts.get("bdry_step", 0.25)), maxiter,
+                                ratio=start_ratio)
+    else:
+        fam = _add_shaping(eq, fam, float(opts.get("bdry_step", 0.25)), **kw)
+    final = fam[-1]
+    # one step per solve, also those done before a restart
+    steps = len(nits)
 t = time.time() - t0
 
 final.save(f"eq_HELIOTRON_{label}.h5")  # save before anything else can fail

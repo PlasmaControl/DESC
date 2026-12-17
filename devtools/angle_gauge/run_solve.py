@@ -3,7 +3,7 @@
 usage: python run_solve.py NAME VARIANT WEIGHT [L M N] [--maxiter K] [--pres FRAC]
 VARIANT in {none, star, cond}
 """
-import argparse, json, time, warnings
+import argparse, json, os, time, warnings
 
 warnings.filterwarnings("ignore")
 import numpy as np
@@ -19,6 +19,10 @@ from desc.objectives import (
     get_fixed_boundary_constraints,
 )
 
+def henn_fun(params):
+    return HC @ (jnp.concatenate([params["R_lmn"], params["Z_lmn"]]) - HX0)
+
+
 ap = argparse.ArgumentParser()
 ap.add_argument("name")
 ap.add_argument("variant")
@@ -29,6 +33,10 @@ ap.add_argument("--ftol", type=float, default=0)
 ap.add_argument("--xtol", type=float, default=0)
 ap.add_argument("--gtol", type=float, default=0)
 ap.add_argument("--tag", default="")
+ap.add_argument("--exactb", action="store_true")  # project boundary to exact Henneberg form at eq resolution
+ap.add_argument("--chunk", type=int, default=0)  # jac_chunk_size, to save memory
+ap.add_argument("--reparam", default="")  # "af,s": Henneberg-reparametrize the boundary
+ap.add_argument("--henn", default="1,-1")  # alpha_fac,handedness for henn variants
 a = ap.parse_args()
 
 ref = get(a.name)
@@ -38,8 +46,20 @@ if ref.iota is not None:
     kw["iota"] = ref.iota
 else:
     kw["current"] = ref.current
+surface = ref.surface
+if a.reparam:
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from henneberg import reparam_boundary
+    af, sh = map(int, a.reparam.split(","))
+    surface, _ = reparam_boundary(surface, af, sh, M=surface.M + 8, N=surface.N + 4)
+    if a.exactb:
+        from henneberg import project_boundary_exact
+        surface = surface.copy()
+        surface.change_resolution(M=M, N=N)
+        surface = project_boundary_exact(surface, af, sh)
 eq = Equilibrium(
-    surface=ref.surface, Psi=ref.Psi, NFP=ref.NFP, L=L, M=M, N=N,
+    surface=surface, Psi=ref.Psi, NFP=ref.NFP, L=L, M=M, N=N,
     L_grid=2 * L, M_grid=2 * M, N_grid=2 * N, sym=ref.sym, **kw,
 )
 fb = ForceBalance(eq)
@@ -48,7 +68,7 @@ if a.variant == "star":
     objs.append(StarLikeAngle(eq, weight=a.weight))
 elif a.variant == "cond":
     objs.append(SpectralCondensation(eq, weight=a.weight))
-objective = ObjectiveFunction(tuple(objs))
+objective = ObjectiveFunction(tuple(objs), deriv_mode="batched", jac_chunk_size=a.chunk or "auto")
 constraints = get_fixed_boundary_constraints(eq)
 if a.variant.startswith("lam"):
     from desc.objectives import FixModeLambda
@@ -57,6 +77,24 @@ if a.variant.startswith("lam"):
     sel = (md[:, 0] > np.abs(md[:, 1]) + 2 * k) & ~((md[:, 1] == 0) & (md[:, 2] == 0))
     constraints = constraints + (FixModeLambda(eq, modes=md[sel]),)
     print("lambda gauge: fixing", sel.sum(), "of", len(md), "lambda modes")
+
+if a.variant.startswith("henn"):
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import jax.numpy as jnp
+    from henneberg import henneberg_rows, gauge_dirs, transversal_rows
+    from desc.objectives import LinearObjectiveFromUser
+    af, sh = map(int, a.henn.split(","))
+    C, info = henneberg_rows(eq, af, sh)
+    if a.variant == "hennT":
+        C, k = transversal_rows(C, gauge_dirs(eq))
+    print("henneberg rows", C.shape, info["rank"], flush=True)
+    HC = jnp.asarray(C)
+    # target C x = 0: interior is exactly Henneberg (rows are orthogonal to the boundary rows, so this
+    # is consistent with any boundary); earlier version used C (x - x_initial) = 0, which kept the
+    # initial guess's non-Henneberg angle.
+    HX0 = jnp.zeros(eq.R_lmn.size + eq.Z_lmn.size)
+    constraints = constraints + (LinearObjectiveFromUser(henn_fun, eq, name="henneberg angle"),)
 
 hist = []
 orig = dw.lsqtr

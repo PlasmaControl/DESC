@@ -36,6 +36,8 @@ for name in names:
         r = json.load(open(f))
         key = r["variant"] + ("" if r["variant"] in ("none",) or r["variant"].startswith("lam") else f"(w={r['weight']:g})")
         key += f" [{r['L']},{r['M']},{r['N']}]"
+        tag = f.rsplit("_", 1)[-1][:-5] if f.rsplit("_", 1)[-1][:-5] in ("rep", "r2") else ""
+        key += f" {tag}" if tag else ""
         runs[key] = r
     if not runs:
         continue

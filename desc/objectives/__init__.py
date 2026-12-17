@@ -1,6 +1,7 @@
 """Classes defining objectives for equilibrium and optimization."""
 
 from ._bootstrap import BootstrapRedlConsistency
+from ._boundary_distance import BoundaryDistance, SeparatrixDistanceFields
 from ._coils import (
     CoilArclengthVariance,
     CoilCurrentLength,
@@ -63,6 +64,7 @@ from .getters import (
     get_fixed_axis_constraints,
     get_fixed_boundary_constraints,
     get_NAE_constraints,
+    get_soft_boundary_constraints,
     maybe_add_self_consistency,
 )
 from .linear_objectives import (
@@ -77,6 +79,8 @@ from .linear_objectives import (
     FixBoundaryR,
     FixBoundaryZ,
     FixCoilCurrent,
+    FixCornerFlatness,
+    FixCorners,
     FixCurrent,
     FixCurveRotation,
     FixCurveShift,
@@ -104,6 +108,7 @@ from .linear_objectives import (
     FixSumModesR,
     FixSumModesZ,
     FixThetaSFL,
+    FixXLineLambda,
     ShareParameters,
 )
 from .objective_funs import ObjectiveFunction
@@ -113,6 +118,7 @@ __all__ = [
     "BScaleLength",
     "BallooningStability",
     "BootstrapRedlConsistency",
+    "BoundaryDistance",
     "BoundaryError",
     "CoilArclengthVariance",
     "CoilCurrentLength",
@@ -135,6 +141,8 @@ __all__ = [
     "FixBoundaryR",
     "FixBoundaryZ",
     "FixCoilCurrent",
+    "FixCornerFlatness",
+    "FixCorners",
     "FixCurrent",
     "FixElectronDensity",
     "FixElectronTemperature",
@@ -157,6 +165,7 @@ __all__ = [
     "FixSumModesR",
     "FixSumModesZ",
     "FixThetaSFL",
+    "FixXLineLambda",
     "ForceBalance",
     "ForceBalanceAnisotropic",
     "FusionPower",
@@ -187,6 +196,7 @@ __all__ = [
     "QuasisymmetryTwoTerm",
     "RadialForceBalance",
     "RotationalTransform",
+    "SeparatrixDistanceFields",
     "ShareParameters",
     "Shear",
     "SurfaceCurrentRegularization",
@@ -199,4 +209,5 @@ __all__ = [
     "get_equilibrium_objective",
     "get_fixed_axis_constraints",
     "get_fixed_boundary_constraints",
+    "get_soft_boundary_constraints",
 ]

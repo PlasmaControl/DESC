@@ -50,9 +50,9 @@ class QuasisymmetryBoozer(_Objective):
         the norm of the residuals on a single surface lies in [0, 1]. Default
         is False, no normalization. See Basic Optimization tutorial for details.
     surf_batch_size: int
-        Number of flux surfaces to compute simultaneously. Defaults to
-        computing all flux surfaces simultaneously. Decrease to reduce
-        memory required for computation.
+        Maximum number of flux surfaces to compute simultaneously. Defaults to
+        computing all flux surfaces simultaneously. Decrease to reduce memory
+        required for computation.
 
     """
 
@@ -614,9 +614,9 @@ class Omnigenity(_Objective):
         If False, the field is allowed to change during the optimization and its
         associated data are re-computed at every iteration (Default).
     surf_batch_size: int
-        Number of flux surfaces to compute simultaneously. Defaults to
-        computing all flux surfaces simultaneously. Decrease to reduce
-        memory required for computation.
+        Maximum number of flux surfaces to compute simultaneously. Defaults to
+        computing all flux surfaces simultaneously. Decrease to reduce memory
+        required for computation.
 
     """
 

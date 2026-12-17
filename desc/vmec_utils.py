@@ -522,9 +522,9 @@ def make_boozmn_output(  # noqa: C901
         * 1: status of quantities computed
         * 2: as above plus timing information
     surf_batch_size: int
-        Number of flux surfaces to compute simultaneously. Defaults to
-        computing all flux surfaces simultaneously. Decrease to reduce
-        memory required for computation.
+        Maximum number of flux surfaces to compute simultaneously. Defaults to
+        computing all flux surfaces simultaneously. Decrease to reduce memory
+        required for computation.
 
     Returns
     -------

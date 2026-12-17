@@ -55,9 +55,9 @@ def _project(basis, nodes, f):
     grid_requirement={"is_meshgrid": True, "sym": False},
     M_booz="int: Maximum poloidal mode number for Boozer harmonics. Default 2*eq.M",
     N_booz="int: Maximum toroidal mode number for Boozer harmonics. Default 2*eq.N",
-    surf_batch_size="int: Number of flux surfaces to compute simultaneously. Defaults"
-    " to ``grid.num_rho`` e.g. compute all flux surfaces simultaneously. Decrease "
-    "to reduce memory required for computation.",
+    surf_batch_size="int: Maximum number of flux surfaces to compute simultaneously."
+    " Defaults to ``grid.num_rho`` e.g. compute all flux surfaces simultaneously."
+    " Decrease to reduce memory required for computation.",
 )
 def _B_theta_mn(params, transforms, profiles, data, **kwargs):
     B_theta = transforms["grid"].meshgrid_reshape(data["B_theta"], "rtz")
@@ -90,9 +90,9 @@ def _B_theta_mn(params, transforms, profiles, data, **kwargs):
     aliases="B_zeta_mn",  # TODO(#568): remove when phi != zeta
     M_booz="int: Maximum poloidal mode number for Boozer harmonics. Default 2*eq.M",
     N_booz="int: Maximum toroidal mode number for Boozer harmonics. Default 2*eq.N",
-    surf_batch_size="int: Number of flux surfaces to compute simultaneously. Defaults"
-    " to ``grid.num_rho`` e.g. compute all flux surfaces simultaneously. Decrease "
-    "to reduce memory required for computation.",
+    surf_batch_size="int: Maximum number of flux surfaces to compute simultaneously."
+    " Defaults to ``grid.num_rho`` e.g. compute all flux surfaces simultaneously."
+    " Decrease to reduce memory required for computation.",
 )
 def _B_phi_mn(params, transforms, profiles, data, **kwargs):
     B_phi = transforms["grid"].meshgrid_reshape(data["B_phi|r,t"], "rtz")
@@ -169,9 +169,9 @@ def _w_mn(params, transforms, profiles, data, **kwargs):
     grid_requirement={"is_meshgrid": True, "sym": False},
     M_booz="int: Maximum poloidal mode number for Boozer harmonics. Default 2*eq.M",
     N_booz="int: Maximum toroidal mode number for Boozer harmonics. Default 2*eq.N",
-    surf_batch_size="int: Number of flux surfaces to compute simultaneously. Defaults"
-    " to ``grid.num_rho`` e.g. compute all flux surfaces simultaneously. Decrease "
-    "to reduce memory required for computation.",
+    surf_batch_size="int: Maximum number of flux surfaces to compute simultaneously."
+    " Defaults to ``grid.num_rho`` e.g. compute all flux surfaces simultaneously."
+    " Decrease to reduce memory required for computation.",
 )
 def _w(params, transforms, profiles, data, **kwargs):
     grid = transforms["grid"]
@@ -204,9 +204,9 @@ def _w(params, transforms, profiles, data, **kwargs):
     grid_requirement={"is_meshgrid": True, "sym": False},
     M_booz="int: Maximum poloidal mode number for Boozer harmonics. Default 2*eq.M",
     N_booz="int: Maximum toroidal mode number for Boozer harmonics. Default 2*eq.N",
-    surf_batch_size="int: Number of flux surfaces to compute simultaneously. Defaults"
-    " to ``grid.num_rho`` e.g. compute all flux surfaces simultaneously. Decrease "
-    "to reduce memory required for computation.",
+    surf_batch_size="int: Maximum number of flux surfaces to compute simultaneously."
+    " Defaults to ``grid.num_rho`` e.g. compute all flux surfaces simultaneously."
+    " Decrease to reduce memory required for computation.",
 )
 def _w_t(params, transforms, profiles, data, **kwargs):
     grid = transforms["grid"]
@@ -239,9 +239,9 @@ def _w_t(params, transforms, profiles, data, **kwargs):
     grid_requirement={"is_meshgrid": True, "sym": False},
     M_booz="int: Maximum poloidal mode number for Boozer harmonics. Default 2*eq.M",
     N_booz="int: Maximum toroidal mode number for Boozer harmonics. Default 2*eq.N",
-    surf_batch_size="int: Number of flux surfaces to compute simultaneously. Defaults"
-    " to ``grid.num_rho`` e.g. compute all flux surfaces simultaneously. Decrease "
-    "to reduce memory required for computation.",
+    surf_batch_size="int: Maximum number of flux surfaces to compute simultaneously."
+    " Defaults to ``grid.num_rho`` e.g. compute all flux surfaces simultaneously."
+    " Decrease to reduce memory required for computation.",
 )
 def _w_z(params, transforms, profiles, data, **kwargs):
     grid = transforms["grid"]
@@ -299,8 +299,8 @@ def _nu(params, transforms, profiles, data, **kwargs):
     grid_requirement={"is_meshgrid": True, "sym": False},
     M_booz="int: Maximum poloidal mode number for Boozer harmonics. Default 2*eq.M",
     N_booz="int: Maximum toroidal mode number for Boozer harmonics. Default 2*eq.N",
-    surf_batch_size="int: Number of flux surfaces to compute simultaneously. Defaults"
-    " to computing all flux surfaces simultaneously. Decrease "
+    surf_batch_size="int: Maximum number of flux surfaces to compute simultaneously."
+    " Defaults to computing all flux surfaces simultaneously. Decrease "
     "to reduce memory required for computation.",
 )
 def _nu_B_mn(params, transforms, profiles, data, **kwargs):
@@ -478,8 +478,8 @@ def _sqrtg_B(params, transforms, profiles, data, **kwargs):
     ],
     M_booz="int: Maximum poloidal mode number for Boozer harmonics. Default 2*eq.M",
     N_booz="int: Maximum toroidal mode number for Boozer harmonics. Default 2*eq.N",
-    surf_batch_size="int: Number of flux surfaces to compute simultaneously. Defaults"
-    " to computing all flux surfaces simultaneously. Decrease "
+    surf_batch_size="int: Maximum number of flux surfaces to compute simultaneously."
+    " Defaults to computing all flux surfaces simultaneously. Decrease "
     "to reduce memory required for computation.",
 )
 def _sqrtg_Boozer_mn(params, transforms, profiles, data, **kwargs):
@@ -540,8 +540,8 @@ def _sqrtg_Boozer_mn(params, transforms, profiles, data, **kwargs):
     M_booz="int: Maximum poloidal mode number for Boozer harmonics. Default 2*eq.M",
     N_booz="int: Maximum toroidal mode number for Boozer harmonics. Default 2*eq.N",
     aliases=["|B|_mn"],
-    surf_batch_size="int: Number of flux surfaces to compute simultaneously. Defaults"
-    " to computing all flux surfaces simultaneously. Decrease "
+    surf_batch_size="int: Maximum number of flux surfaces to compute simultaneously."
+    " Defaults to computing all flux surfaces simultaneously. Decrease "
     "to reduce memory required for computation.",
 )
 def _B_mn(params, transforms, profiles, data, **kwargs):
@@ -601,8 +601,8 @@ def _B_mn(params, transforms, profiles, data, **kwargs):
     ],
     M_booz="int: Maximum poloidal mode number for Boozer harmonics. Default 2*eq.M",
     N_booz="int: Maximum toroidal mode number for Boozer harmonics. Default 2*eq.N",
-    surf_batch_size="int: Number of flux surfaces to compute simultaneously. Defaults"
-    " to computing all flux surfaces simultaneously. Decrease "
+    surf_batch_size="int: Maximum number of flux surfaces to compute simultaneously."
+    " Defaults to computing all flux surfaces simultaneously. Decrease "
     "to reduce memory required for computation.",
 )
 def _R_mn(params, transforms, profiles, data, **kwargs):
@@ -662,8 +662,8 @@ def _R_mn(params, transforms, profiles, data, **kwargs):
     ],
     M_booz="int: Maximum poloidal mode number for Boozer harmonics. Default 2*eq.M",
     N_booz="int: Maximum toroidal mode number for Boozer harmonics. Default 2*eq.N",
-    surf_batch_size="int: Number of flux surfaces to compute simultaneously. Defaults"
-    " to computing all flux surfaces simultaneously. Decrease "
+    surf_batch_size="int: Maximum number of flux surfaces to compute simultaneously."
+    " Defaults to computing all flux surfaces simultaneously. Decrease "
     "to reduce memory required for computation.",
 )
 def _Z_mn(params, transforms, profiles, data, **kwargs):
@@ -1054,8 +1054,8 @@ def _omni_map_zeta_B(params, transforms, profiles, data, **kwargs):
     coordinates="rtz",
     data=["eta"],
     parameterization="desc.magnetic_fields._core.OmnigenousField",
-    surf_batch_size="int: Number of flux surfaces to compute simultaneously. Defaults"
-    " to computing all flux surfaces simultaneously. Decrease "
+    surf_batch_size="int: Maximum number of flux surfaces to compute simultaneously."
+    " Defaults to computing all flux surfaces simultaneously. Decrease "
     "to reduce memory required for computation.",
 )
 def _B_omni(params, transforms, profiles, data, **kwargs):

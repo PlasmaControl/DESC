@@ -2,7 +2,7 @@
 
 Usage:
     python reactor_qa.py LABEL basis=zernike L=24 [K=24] [maxiter=40] [ftol=1e-8]
-    python reactor_qa.py LABEL basis=bspline L=16 degree=5 nq=3 cut=0.5 [knots=edge:0.5]
+    python reactor_qa.py LABEL basis=bspline L=16 degree=5 nq=3 cut=0.5 [knots=edge:0.5|ends:0.5]
 
 Every run starts from the same guess: the stored reactor_QA solution (Zernike L=8) and its
 current profile, fitted into the basis being tested. M=8, N=8 (M_grid=N_grid=16) as stored.
@@ -80,6 +80,11 @@ else:
         # graded knots: spacing shrinks linearly toward the edge, edge/axis ratio g
         g = float(kspec.split(":")[1])
         w = np.linspace(1, g, Ls)
+    elif kspec.startswith("ends"):
+        # graded knots: spacing shrinks linearly toward both axis and edge, end/middle ratio g
+        g = float(kspec.split(":")[1])
+        w = 1 - (1 - g) * np.abs(np.linspace(-1, 1, Ls))
+    if kspec.startswith(("edge", "ends")):
         knots = np.concatenate([[0], np.cumsum(w) / w.sum()])
         knots[-1] = 1.0
     eq = Equilibrium(L=Ls, L_grid=nq * Ls, radial_basis="bspline", spline_degree=p,

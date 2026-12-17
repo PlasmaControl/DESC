@@ -36,6 +36,7 @@ from ._generic import (
     LinearObjectiveFromUser,
     ObjectiveFromUser,
 )
+from ._henneberg import HennebergAngle, henneberg_rows
 from ._geometry import (
     AspectRatio,
     BScaleLength,

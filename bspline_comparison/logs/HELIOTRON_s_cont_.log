@@ -1,14 +1,1 @@
-Traceback (most recent call last):
-  File "/home/claude/desc/bspline_comparison/experiments.py", line 105, in <module>
-    eq = desc.io.load(sys.argv[4])
-  File "/home/claude/desc/desc/io/optimizable_io.py", line 58, in load
-    with h5py.File(load_from, "r") as f:
-         ~~~~~~~~~^^^^^^^^^^^^^^^^
-  File "/usr/local/lib/python3.13/dist-packages/h5py/_hl/files.py", line 555, in __init__
-    fid = make_fid(name, mode, userblock_size, fapl, fcpl, swmr=swmr)
-  File "/usr/local/lib/python3.13/dist-packages/h5py/_hl/files.py", line 232, in make_fid
-    fid = h5f.open(name, flags, fapl=fapl)
-  File "h5py/_objects.pyx", line 54, in h5py._objects.with_phil.wrapper
-  File "h5py/_objects.pyx", line 55, in h5py._objects.with_phil.wrapper
-  File "h5py/h5f.pyx", line 106, in h5py.h5f.open
-FileNotFoundError: [Errno 2] Unable to synchronously open file (unable to open file: name = 'eq_HELIOTRON_s_cont.h5', errno = 2, error message = 'No such file or directory', flags = 0, o_flags = 0)
+{"label": "s_cont", "F_norm": 0.0010811037872080623, "dR_max": 0.05295247397534908, "dZ_max": 0.042405610550369816, "daxis_R": -0.061343260908513386, "free_profile": "current", "dprofile_max_rel": 0.0027650781733634926, "basis": "bspline", "L": 16, "modes": 1314}

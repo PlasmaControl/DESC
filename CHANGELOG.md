@@ -5,6 +5,10 @@ New Features
 
 - Adds `desc.compat.flip_magnetic_field` compatibility function to reverse the direction of an Equilibrium magnetic field.
 
+Performance Improvements
+
+- Adds option to use QR decomposition in the matrix inversion required for implicit differentiation used in optimizations where equilibrium force balance is enforced as a non-linear constraint (i.e. ``proximal-`` methods). Although the method is designed to closely match the previous SVD based algorithm, there can be slight numerical differences. The option can be used by passing ``options = {"prox_inv_method": "svd"}`` to the optimizer and can reduce the memory and time consumed.
+
 Breaking Changes and Deprecations
 
 - When multiplying a profile by a scalar, it now returns a new profile of the same class type with updated parameters if possible. The old code would always convert other profile types to a ``ScaledProfile`` or update the scale parameter of the original profile instance. Negating a profile (``-profile``) now behaves the same as ``-1 * profile``, instead of always wrapping it in a ``ScaledProfile``.

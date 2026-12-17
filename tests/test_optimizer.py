@@ -1506,6 +1506,32 @@ def test_proximal_jacobian():
     np.testing.assert_allclose(jac_unscaled, jac2, rtol=1e-12, atol=1e-12)
     np.testing.assert_allclose(jac_unscaled, jac3, rtol=1e-12, atol=1e-12)
 
+    # 'qr' regularizes slightly differently, so only check it stays close to 'svd'
+    # this check is mostly for code path execution, not for correctness
+    eq4 = eq.copy()
+    con4 = ObjectiveFunction(ForceBalance(eq4), use_jit=False)
+    obj4 = ObjectiveFunction(
+        (
+            QuasisymmetryTripleProduct(eq4, deriv_mode="fwd"),
+            AspectRatio(eq4, deriv_mode="fwd"),
+            Volume(eq4, deriv_mode="fwd"),
+        ),
+        deriv_mode="batched",
+        use_jit=False,
+    )
+    prox4 = ProximalProjection(
+        obj4, con4, eq4, perturb_options, solve_options, inv_method="qr"
+    )
+    prox4.build()
+    jac4 = prox4.jac_scaled(x)
+    np.testing.assert_array_less(
+        np.linalg.norm(jac4 - jac_scaled) / np.linalg.norm(jac_scaled), 1e-1
+    )
+    jac4 = prox4.jac_unscaled(x)
+    np.testing.assert_array_less(
+        np.linalg.norm(jac4 - jac_unscaled) / np.linalg.norm(jac_unscaled), 1e-1
+    )
+
 
 @pytest.mark.slow
 @pytest.mark.regression

@@ -7,7 +7,8 @@ Keys: M, N [reference values; lower them only for quick tests], L [24 for Zernik
 nq [3] Gauss points per interval, axis_power [full], cut [0] (radial_cut),
 tr [qr or banded], maxiter [300 direct, 100 per continuation step],
 pres_step [0.5], bdry_step [0.25], mres_step [6] (Zernike continuation only),
-shaping [perturb or blend] and pert_order [2] (spline continuation), resume_from, resume_stage [vacuum or pressure], prior_s,
+shaping [perturb or blend] and pert_order [2] (spline continuation), resume_from, resume_stage [vacuum, pressure, or shape: the last
+checkpoint of the blended shaping], prior_s,
 prior_nit (spline continuation restarted from a saved stage; vacuum_s and vacuum_nit are
 older names for prior_s and prior_nit).
 
@@ -99,7 +100,7 @@ def solve(self, *args, **kwargs):
 
 Equilibrium.solve = solve
 
-def shape_by_blending(eq_full, fam, step, maxiter):
+def shape_by_blending(eq_full, fam, step, maxiter, ratio=0.0):
     """Add the non-axisymmetric boundary in steps, blending each change inward."""
     prev = fam[-1]
     full = eq_full.surface
@@ -112,7 +113,6 @@ def shape_by_blending(eq_full, fam, step, maxiter):
     AZ = full.Z_basis.evaluate(igrid.nodes)
     wR = rho[:, None] ** np.abs(full.R_basis.modes[None, :, 1])
     wZ = rho[:, None] ** np.abs(full.Z_basis.modes[None, :, 1])
-    ratio = 0.0
     while ratio < 1 - 1e-12:
         new_ratio = min(1.0, ratio + step)
         dR = (new_ratio - ratio) * full.R_lmn * (1 - axisym)
@@ -130,6 +130,10 @@ def shape_by_blending(eq_full, fam, step, maxiter):
         eqk.solve(maxiter=maxiter, verbose=1, **tol)
         fam.append(eqk)
         prev, ratio = eqk, new_ratio
+        # checkpoint, so a restart can go on from here (resume_stage=shape)
+        eqk.save(f"eq_HELIOTRON_{label}_shape.h5")
+        json.dump(dict(ratio=ratio, elapsed_s=time.time() - t0, nits=nits),
+                  open(f"heliotron_{label}_checkpoint.json", "w"))
     return fam
 
 
@@ -162,7 +166,15 @@ else:
     eq0.set_initial_guess()
     maxiter = int(opts.get("maxiter", 100))
     stage = opts.get("resume_stage", "vacuum")
-    if "resume_from" in opts:
+    start_ratio = 0.0
+    if stage == "shape":
+        # restart from the last shaping checkpoint, with its time and iterations
+        ck = json.load(open(f"heliotron_{label}_checkpoint.json"))
+        eq0 = desc.io.load(f"eq_HELIOTRON_{label}_shape.h5")
+        t0 -= ck["elapsed_s"]
+        nits.extend(ck["nits"])
+        start_ratio = ck["ratio"]
+    elif "resume_from" in opts:
         # restart from a saved stage (resume_stage: vacuum, the default, or pressure);
         # the time and iterations already spent (vacuum_s or prior_s, and vacuum_nit or
         # prior_nit, a comma-separated list per solve) are added to the totals
@@ -184,12 +196,13 @@ else:
         # step moves the boundary by bdry_step of its non-axisymmetric part and carries
         # the change into the interior as rho^|m| times the boundary change of each
         # (m, n) mode, fitted to the basis, before solving.
-        fam = shape_by_blending(eq, fam, float(opts.get("bdry_step", 0.25)), maxiter)
+        fam = shape_by_blending(eq, fam, float(opts.get("bdry_step", 0.25)), maxiter,
+                                ratio=start_ratio)
     else:
         fam = _add_shaping(eq, fam, float(opts.get("bdry_step", 0.25)), **kw)
     final = fam[-1]
-    # steps counts every solve of the continuation, also those done before a restart
-    steps = len(fam) + (round(1 / float(opts.get("pres_step", 0.5))) if stage == "pressure" else 0)
+    # one step per solve, also those done before a restart
+    steps = len(nits)
 t = time.time() - t0
 
 final.save(f"eq_HELIOTRON_{label}.h5")  # save before anything else can fail

@@ -481,6 +481,13 @@ def get_transforms(
     keys = [keys] if isinstance(keys, str) else keys
     has_axis = has_axis or (grid is not None and grid.axis.size)
     derivs = get_derivs(keys, obj, has_axis=has_axis, basis=basis)
+    # transforms["B"] needs its pseudoinverse only for the Boozer fits; other
+    # users read only its basis, and build_pinv refuses grids where the
+    # factored fit is not least squares (#2403).
+    B_fit_names = {"B_theta_mn", "B_phi_mn", "B_zeta_mn"}
+    build_B_pinv = "B" in derivs and not B_fit_names.isdisjoint(
+        set(keys).union(get_data_deps(keys, obj, has_axis=has_axis, basis=basis))
+    )
     transforms = {"grid": grid}
     for c in derivs.keys():
         if hasattr(obj, c + "_basis"):  # regular stuff like R, Z, lambda etc.
@@ -534,7 +541,7 @@ def get_transforms(
                 ),
                 derivs=derivs["B"],
                 build=False,
-                build_pinv=True,
+                build_pinv=build_B_pinv,
                 method=method,
             )
         elif c == "w":  # used for Boozer transform

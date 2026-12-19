@@ -347,10 +347,41 @@ class Transform(IOAble):
 
         self._built = True
 
+    def _factored_fit_is_least_squares(self):
+        """Check that the factored fit gives the least-squares solution.
+
+        For the ``'direct2'`` and ``'fft'`` methods the fit is computed from
+        the pseudoinverses of the factored poloidal and toroidal matrices.
+        This equals the least-squares fit of the full basis only when the
+        basis spans the entire tensor product of its poloidal and toroidal
+        modes, or when the grid samples the full poloidal domain and one
+        full toroidal period of the basis evenly, so that the tensor modes
+        dropped from the basis are orthogonal to the retained ones.
+        """
+        if self.basis.num_modes == self.num_lm_modes * self.num_n_modes:
+            return True
+        if self.grid.sym:
+            return False
+        P = 2 * np.pi / self.basis.NFP
+        z = np.unique(np.round(np.asarray(self.grid.nodes[:, 2]) % P, 12))
+        if len(z) == 1:
+            return self.num_n_modes == 1
+        gaps = np.diff(np.append(z, z[0] + P))
+        return bool(np.allclose(gaps, P / len(z)))
+
     def build_pinv(self):
         """Build the pseudoinverse for fitting."""
         if self.built_pinv:
             return
+        if (
+            self.method in ["direct2", "fft"]
+            and not self._factored_fit_is_least_squares()
+        ):
+            raise ValueError(
+                f"The factored fit (method '{self.method}') of this basis needs "
+                "a grid with sym=False covering a full toroidal period evenly; "
+                "use method='direct1' for this grid."
+            )
         rcond = None if self.rcond == "auto" else self.rcond
         if self.method in ["direct1", "jitable"]:
             A = self.basis.evaluate(self.grid, np.array([0, 0, 0]))

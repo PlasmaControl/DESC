@@ -1,5 +1,7 @@
 """Tests for transforming from spectral coefficients to real space values."""
 
+import warnings
+
 import numpy as np
 import pytest
 
@@ -530,6 +532,129 @@ class TestTransform:
         x = transform.transform(c)
         c1 = transform.fit(x)
         np.testing.assert_allclose(c, c1, atol=1e-12)
+
+    @pytest.mark.unit
+    def test_factored_fit_partial_grid_raises(self):
+        """Factored fit on a partial toroidal grid is not the least-squares fit."""
+        eq = desc.examples.get("precise_QA")
+        basis = eq.R_basis
+        assert basis.sym == "cos"
+
+        # zeta is restricted to half a field period.
+        grid = LinearGrid(
+            rho=np.linspace(0.1, 1, basis.L + 1),
+            M=basis.M,
+            zeta=np.linspace(0, np.pi / eq.NFP, 2 * basis.N + 3),
+            NFP=eq.NFP,
+        )
+        transform = Transform(grid, basis, method="direct2")
+        # the custom zeta array cannot use the fft method
+        assert transform.method == "direct2"
+        with pytest.raises(ValueError, match="factored fit"):
+            transform.build_pinv()
+
+    @pytest.mark.unit
+    def test_factored_fit_single_plane_raises(self):
+        """Factored fit on a single zeta plane is not the least-squares fit."""
+        eq = desc.examples.get("precise_QA")
+        basis = eq.R_basis
+        assert basis.N > 0
+
+        grid = LinearGrid(
+            rho=np.linspace(0.1, 1, basis.L + 1),
+            M=basis.M,
+            zeta=np.array([0.0]),
+            NFP=eq.NFP,
+            sym=False,
+        )
+        transform = Transform(grid, basis, method="direct2")
+        assert transform.method == "direct2"
+        with pytest.raises(ValueError, match="factored fit"):
+            transform.build_pinv()
+
+    @pytest.mark.unit
+    def test_factored_fit_sym_grid_raises(self):
+        """Factored fit on a symmetric grid is not the least-squares fit."""
+        eq = desc.examples.get("precise_QA")
+        basis = eq.R_basis
+        grid = LinearGrid(
+            rho=np.linspace(0.1, 1, basis.L + 1),
+            M=basis.M,
+            zeta=2 * basis.N + 3,
+            NFP=eq.NFP,
+            sym=True,
+        )
+        with pytest.raises(ValueError, match="factored fit"):
+            Transform(grid, basis, method="direct2", build_pinv=True)
+
+    @pytest.mark.unit
+    def test_factored_fit_full_grid(self):
+        """Factored fit on a full grid matches the direct1 least-squares fit."""
+        eq = desc.examples.get("precise_QA")
+        basis = eq.R_basis
+        grid = LinearGrid(
+            rho=np.linspace(0.1, 1, basis.L + 1),
+            M=basis.M,
+            zeta=2 * basis.N + 3,
+            NFP=eq.NFP,
+        )
+        d2 = Transform(grid, basis, method="direct2", build_pinv=True)
+        d1 = Transform(grid, basis, method="direct1", build_pinv=True)
+        assert d2.method == "direct2"
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            x = eq.compute("|B|", grid=grid)["|B|"]
+        c1 = d1.fit(x)
+        c2 = d2.fit(x)
+        r1 = np.linalg.norm(d1.transform(c1) - x)
+        r2 = np.linalg.norm(d1.transform(c2) - x)
+        np.testing.assert_allclose(r2, r1, rtol=1e-6)
+
+    @pytest.mark.unit
+    def test_factored_fit_tensor_equals_basis(self):
+        """Factored fit stays exact when the basis spans the full tensor product."""
+        basis = FourierSeries(N=5, NFP=2, sym="cos")
+        grid = LinearGrid(zeta=np.linspace(0, np.pi, 16), NFP=1, sym=True)
+        with warnings.catch_warnings():
+            # grid and basis have uneven NFP, as in FourierRZCurve.from_values
+            warnings.simplefilter("ignore", UserWarning)
+            transform = Transform(grid, basis, method="direct2", build_pinv=True)
+        assert transform.method == "direct2"
+        np.random.seed(3)
+        c = np.random.random(basis.num_modes)
+        x = transform.transform(c)
+        c1 = transform.fit(x)
+        np.testing.assert_allclose(c, c1, atol=1e-10)
+
+    @pytest.mark.unit
+    def test_factored_fit_fft_sym_grid_raises(self):
+        """Fft fit on a symmetric grid is not the least-squares fit."""
+        basis = DoubleFourierSeries(M=2, N=2, sym="cos")
+        grid = LinearGrid(M=3, N=4, sym=True)
+        transform = Transform(grid, basis, method="fft")
+        assert transform.method == "fft"
+        with pytest.raises(ValueError, match="factored fit"):
+            transform.build_pinv()
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("method", ["direct2", "fft"])
+    def test_factored_fit_concentric_grid(self, method):
+        """Factored fit on the default ConcentricGrid matches the direct1 fit."""
+        eq = desc.examples.get("precise_QA")
+        basis = eq.R_basis
+        grid = ConcentricGrid(L=basis.L, M=basis.M, N=basis.N, NFP=eq.NFP)
+        t = Transform(grid, basis, method=method, build_pinv=True)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            x = eq.compute("|B|", grid=grid)["|B|"]
+        d1 = Transform(grid, basis, method="direct1", build_pinv=True)
+        c1 = d1.fit(x)
+        c2 = t.fit(x)
+        r1 = np.linalg.norm(d1.transform(c1) - x)
+        r2 = np.linalg.norm(d1.transform(c2) - x)
+        np.testing.assert_allclose(r2, r1, rtol=1e-6, atol=1e-10)
 
     @pytest.mark.unit
     def test_empty_grid(self):

@@ -554,6 +554,25 @@ class TestTransform:
             transform.build_pinv()
 
     @pytest.mark.unit
+    def test_factored_fit_single_plane_raises(self):
+        """Factored fit on a single zeta plane is not the least-squares fit."""
+        eq = desc.examples.get("precise_QA")
+        basis = eq.R_basis
+        assert basis.N > 0
+
+        grid = LinearGrid(
+            rho=np.linspace(0.1, 1, basis.L + 1),
+            M=basis.M,
+            zeta=np.array([0.0]),
+            NFP=eq.NFP,
+            sym=False,
+        )
+        transform = Transform(grid, basis, method="direct2")
+        assert transform.method == "direct2"
+        with pytest.raises(ValueError, match="factored fit"):
+            transform.build_pinv()
+
+    @pytest.mark.unit
     def test_factored_fit_sym_grid_raises(self):
         """Factored fit on a symmetric grid is not the least-squares fit."""
         eq = desc.examples.get("precise_QA")

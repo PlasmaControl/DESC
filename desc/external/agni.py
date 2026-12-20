@@ -5,16 +5,14 @@ import numpy as np
 from desc.backend import jnp
 from desc.compute import get_profiles, get_transforms
 from desc.compute.utils import _compute as compute_fun
-from desc.grid import Grid, LinearGrid, QuadratureGrid
+from desc.grid import CustomGridFlux, LinearGridFlux, QuadratureGridFlux
 from desc.objectives.objective_funs import _Objective, collect_docs
 from desc.utils import errorif, setdefault
 
-__all__ = [
-    "AgniStability",
-]
+__all__ = ["AgniStability"]
 
-# Flux functions are computed on a LinearGrid at the rho of the AGNI nodes (it
-# has the quadrature weights the AGNI nodes lack) and copied onto the nodes.
+# Flux functions are computed on a LinearGridFlux at the rho of the AGNI nodes
+# (it has the quadrature weights the AGNI nodes lack) and copied onto the nodes.
 _FLUX_KEYS = [
     "iota",
     "iota_r",
@@ -227,9 +225,9 @@ class AgniStability(_Objective):
         """
         eq = self.things[0]
         rho, diffmat, nodes = self._pest_nodes(self._basis)
-        flux_grid = LinearGrid(rho=rho, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP)
-        # a is a cross-section area integral; it needs a QuadratureGrid.
-        quad_grid = QuadratureGrid(eq.L_grid, eq.M_grid, eq.N_grid, eq.NFP)
+        flux_grid = LinearGridFlux(rho=rho, M=eq.M_grid, N=eq.N_grid, NFP=eq.NFP)
+        # a is a cross-section area integral; it needs a QuadratureGridFlux.
+        quad_grid = QuadratureGridFlux(eq.L_grid, eq.M_grid, eq.N_grid, eq.NFP)
         self._dim_f = 1
         self._constants = {
             "diffmat": diffmat,
@@ -311,13 +309,13 @@ class AgniStability(_Objective):
             maxiter=50,
             params=params,
         )
-        grid = Grid(
+        grid = CustomGridFlux(
             rtz,
             coordinates="rtz",
             sort=False,
             jitable=True,
-            _unique_rho_idx=nodes["u_idx"],
-            _inverse_rho_idx=nodes["i_idx"],
+            _unique_x0_idx=nodes["u_idx"],
+            _inverse_x0_idx=nodes["i_idx"],
         )
         a = compute_fun(eq, ["a"], params, c["a_transforms"], c["a_profiles"])["a"]
         flux = compute_fun(

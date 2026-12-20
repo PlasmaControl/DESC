@@ -15,11 +15,12 @@ from desc.backend import (
 from desc.compute import data_index
 from desc.compute.utils import _compute as compute_fun
 from desc.compute.utils import _parse_parameterization, get_profiles, get_transforms
-from desc.grid import QuadratureGrid
+from desc.grid import AbstractGridFlux, QuadratureGridFlux
 from desc.optimizable import OptimizableCollection
 from desc.utils import (
     broadcast_tree,
     errorif,
+    errorif_wrong_grid,
     getsource,
     jaxify,
     parse_argname_change,
@@ -240,9 +241,10 @@ class GenericObjective(_Objective):
         Name of the quantity to compute.
     thing : Optimizable
         Object that will be optimized to satisfy the Objective.
-    grid : Grid, optional
+    grid : AbstractGrid, optional
         Collocation grid containing the nodes to evaluate at. Defaults to
-        ``QuadratureGrid(eq.L_grid, eq.M_grid, eq.N_grid)`` if thing is an Equilibrium.
+        ``QuadratureGridFlux(eq.L_grid, eq.M_grid, eq.N_grid)``
+        if thing is an Equilibrium.
     compute_kwargs : dict
         Optional keyword arguments passed to core compute function, eg ``helicity``.
 
@@ -327,9 +329,14 @@ class GenericObjective(_Objective):
                 ValueError,
                 "grid must be supplied for things besides an Equilibrium.",
             )
-            grid = QuadratureGrid(thing.L_grid, thing.M_grid, thing.N_grid, thing.NFP)
+            grid = QuadratureGridFlux(
+                thing.L_grid, thing.M_grid, thing.N_grid, thing.NFP
+            )
         else:
             grid = self._grid
+        # TODO: check grids for other thing types
+        if self._p == "desc.equilibrium.equilibrium.Equilibrium":
+            errorif_wrong_grid(grid, AbstractGridFlux)
 
         if data_index[self._p][self.f]["dim"] == 0:
             self._dim_f = 1
@@ -503,7 +510,7 @@ class ObjectiveFromUser(_Objective):
 
     The user supplied function should take two arguments: ``grid`` and ``data``.
 
-    ``grid`` is the Grid object containing the nodes where the data is computed.
+    ``grid`` is the AbstractGrid object containing the nodes where the data is computed.
 
     ``data`` is a dictionary of values with keys from the list of `variables`_. Values
     will be the given data evaluated at ``grid``.
@@ -520,9 +527,10 @@ class ObjectiveFromUser(_Objective):
         Custom objective function.
     thing : Optimizable
         Object that will be optimized to satisfy the Objective.
-    grid : Grid, optional
+    grid : AbstractGrid, optional
         Collocation grid containing the nodes to evaluate at. Defaults to
-        ``QuadratureGrid(eq.L_grid, eq.M_grid, eq.N_grid)`` if thing is an Equilibrium.
+        ``QuadratureGridFlux(eq.L_grid, eq.M_grid, eq.N_grid)``
+        if thing is an Equilibrium.
     compute_kwargs : dict
         Optional keyword arguments passed to core compute function, eg ``helicity``.
 
@@ -625,7 +633,9 @@ class ObjectiveFromUser(_Objective):
                 ValueError,
                 "grid must be supplied for things besides an Equilibrium.",
             )
-            grid = QuadratureGrid(thing.L_grid, thing.M_grid, thing.N_grid, thing.NFP)
+            grid = QuadratureGridFlux(
+                thing.L_grid, thing.M_grid, thing.N_grid, thing.NFP
+            )
         else:
             grid = self._grid
 

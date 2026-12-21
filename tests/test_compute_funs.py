@@ -1030,6 +1030,20 @@ def test_metric_derivatives(DummyStellarator):
         )
 
 
+@pytest.mark.unit
+def test_kinetic_pressure_gradient():
+    """Kinetic pressure has only a radial derivative."""
+    eq = get("reactor_QA")
+    grid = LinearGrid(rho=np.array([0.4, 0.8]), M=2, N=2, NFP=eq.NFP)
+    data = eq.compute(["grad(p)", "p_r", "p_t", "p_z", "e^rho"], grid=grid)
+
+    np.testing.assert_array_equal(data["p_t"], np.zeros(grid.num_nodes))
+    np.testing.assert_array_equal(data["p_z"], np.zeros(grid.num_nodes))
+    expected = data["p_r"][:, None] * data["e^rho"]
+    assert np.any(expected != 0)
+    np.testing.assert_allclose(data["grad(p)"], expected)
+
+
 @pytest.mark.slow
 @pytest.mark.unit
 def test_magnetic_pressure_gradient(DummyStellarator):

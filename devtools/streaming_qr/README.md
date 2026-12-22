@@ -14,6 +14,10 @@ own trust-region step and radius update on it. Memory is about n^2 plus one grou
   (default `results/examples`).
 - `ex_summary_t.py`: table of dense vs streaming runs made with `TAG=_t`.
 - `resolution_scan_plan.md`: plan for a GPU resolution scan of dense vs streaming on precise_QH and NCSX.
+- `streamqr_gpu.py`: GPU version. Folds on the device (`fold="tp"`, blocked triangular-pentagonal QR), pads the groups to
+  one shape so there is one compile, and has a trust-region step with less memory (`lsqtr_stream(..., tr_step="lean")`).
+- `resscan.py`: runs one case of the scan, dense or streaming, and writes one JSON; `summarize.py` makes the tables and plots.
+- `fold_test.py`, `fold_bench.py`: correctness and speed of the folds.
 
 On all 14 `desc/examples` cases (own resolution, ConcentricGrid, `jac_chunk_size=200`, 10 steps) the
 streaming solver took the same steps as dense on 13, at 0.88-1.05x the time and within 0.1 GB of its memory

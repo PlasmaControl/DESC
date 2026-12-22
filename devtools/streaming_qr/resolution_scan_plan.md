@@ -13,9 +13,10 @@ n x n factor in float64.
 
 ## 0. Setup
 
-- DESC at the same commit as the study branch `partial-summation-study` (local commit
-  74b76f8 or later). Code: `code/mf/streamqr.py`, runner pattern from
-  `code/mf/ex_compare.py`.
+- Code: branch `dp/streaming-qr` on PlasmaControl/DESC (head 7cacce7, based on master
+  7b27c66). Everything is in `devtools/streaming_qr/`: `streamqr.py` (`StreamQR`,
+  `lsqtr_stream`), the runners `ex_compare.py` and `ex_summary_t.py` (output goes to `$OUT`),
+  this plan and a README. Nothing else in DESC is changed on that branch.
 - Environment for every run:
   - `JAX_ENABLE_X64=1`
   - `XLA_PYTHON_CLIENT_PREALLOCATE=false` (so peak memory is real use, not the pool)
@@ -108,4 +109,4 @@ first where it doesn't)
 - Knob sweep tables (group budget, jac_chunk_size).
 - A short note on what the GPU fold choice (0.1) cost.
 
-Keep everything on a local branch; no push or PR.
+Commit new code and results on a branch made from `dp/streaming-qr`; no PR.

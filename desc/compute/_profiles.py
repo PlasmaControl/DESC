@@ -590,10 +590,15 @@ def _p_r(params, transforms, profiles, data, **kwargs):
     transforms={"grid": []},
     profiles=["pressure"],
     coordinates="rtz",
-    data=[],
+    data=["0"],
 )
 def _p_t(params, transforms, profiles, data, **kwargs):
-    data["p_t"] = profiles["pressure"].compute(transforms["grid"], params["p_l"], dt=1)
+    if profiles["pressure"] is not None:
+        data["p_t"] = profiles["pressure"].compute(
+            transforms["grid"], params["p_l"], dt=1
+        )
+    else:
+        data["p_t"] = data["0"]
     return data
 
 
@@ -608,10 +613,15 @@ def _p_t(params, transforms, profiles, data, **kwargs):
     transforms={"grid": []},
     profiles=["pressure"],
     coordinates="rtz",
-    data=[],
+    data=["0"],
 )
 def _p_z(params, transforms, profiles, data, **kwargs):
-    data["p_z"] = profiles["pressure"].compute(transforms["grid"], params["p_l"], dz=1)
+    if profiles["pressure"] is not None:
+        data["p_z"] = profiles["pressure"].compute(
+            transforms["grid"], params["p_l"], dz=1
+        )
+    else:
+        data["p_z"] = data["0"]
     return data
 
 

@@ -206,9 +206,6 @@ class StreamQRDevice:
                 sort=False,
             )
             gr._fft_toroidal = True
-            # poloidal indexing isn't used for force balance; make its shape constant
-            gr._unique_poloidal_idx = np.zeros(1, int)
-            gr._inverse_poloidal_idx = np.zeros(len(gn), int)
             gr._L = gr._M = gr._N = 0
             so = type(sub)(
                 sub.things[0],
@@ -219,6 +216,14 @@ class StreamQRDevice:
             )
             of = ObjectiveFunction(so)
             of.build(verbose=0)
+            # poloidal indexing isn't used after the build; make its shape constant
+            # (axisymmetric transforms need the real one while they are built)
+            transforms = so._constants["transforms"]
+            for g_ in [gr] + [
+                t.grid for t in transforms.values() if hasattr(t, "grid")
+            ]:
+                g_._unique_poloidal_idx = np.zeros(1, int)
+                g_._inverse_poloidal_idx = np.zeros(len(gn), int)
             f = np.concatenate(
                 [np.where(real, full + i * nn, -1) for i in range(per_node)]
             )

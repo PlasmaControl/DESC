@@ -229,6 +229,7 @@ Objective Functions
     desc.objectives.FixAtomicNumber
     desc.objectives.FixAxisR
     desc.objectives.FixAxisZ
+    desc.objectives.FixBoundaryPoloidalAngle
     desc.objectives.FixBoundaryR
     desc.objectives.FixBoundaryZ
     desc.objectives.FixCoilCurrent

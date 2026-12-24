@@ -19,8 +19,9 @@ from desc.backend import (
     tree_map_with_path,
     tree_structure,
 )
-from desc.basis import zernike_radial
+from desc.basis import DoubleFourierSeries, zernike_radial
 from desc.geometry import FourierRZCurve
+from desc.grid import LinearGrid
 from desc.utils import broadcast_tree, errorif, setdefault
 
 from .normalization import compute_scaling_factors
@@ -1015,6 +1016,180 @@ class FixBoundaryZ(FixParameters):
             scales = compute_scaling_factors(eq)
             self._normalization = scales["a"]
         super().build(use_jit=use_jit, verbose=verbose)
+
+
+class FixBoundaryPoloidalAngle(_FixedObjective):
+    """Fixes the freedom to redefine the poloidal angle of the plasma boundary.
+
+    When both ``Rb_lmn`` and ``Zb_lmn`` are free, as in a free boundary solve, moving
+    the points of the boundary along the surface changes the coefficients but not the
+    shape:
+
+    R → R + τ ∂R/∂θ,  Z → Z + τ ∂Z/∂θ,  for any τ(θ,ζ)
+
+    These directions leave the free boundary residuals unchanged, so they make the
+    problem singular and let the spectrum of the boundary drift. This constraint
+    removes them, by requiring the change of the boundary to be orthogonal to all the
+    slides τ that ``Rb_lmn`` and ``Zb_lmn`` can represent. Changes of the shape are not
+    restricted, so it can be used in place of fixing the high order boundary modes.
+
+    The slides are found for the boundary of ``eq`` when the constraint is built. If the
+    shape changes a lot, build a new constraint from the updated equilibrium.
+
+    Parameters
+    ----------
+    eq : Equilibrium
+        Equilibrium that will be optimized to satisfy the Objective.
+    target : {float, ndarray}, optional
+        Target value(s) of the objective. Only used if bounds is None.
+        Must be broadcastable to ``Objective.dim_f``.
+        Defaults to the value for the boundary of ``eq``.
+    bounds : tuple of {float, ndarray}, optional
+        Lower and upper bounds on the objective. Overrides target.
+        Both bounds must be broadcastable to ``Objective.dim_f``.
+        Default is to use target.
+    weight : {float, ndarray}, optional
+        Weighting to apply to the Objective, relative to other Objectives.
+        Must be broadcastable to ``Objective.dim_f``
+    normalize : bool, optional
+        Whether to compute the error in physical units or non-dimensionalize.
+    normalize_target : bool, optional
+        Whether target and bounds should be normalized before comparing to computed
+        values. If `normalize` is `True` and the target is in physical units,
+        this should also be set to True.
+    fixed_modes_R, fixed_modes_Z : ndarray, optional
+        Boundary modes [l,m,n] that other constraints already fix, eg. the ``modes``
+        given to ``FixBoundaryR`` and ``FixBoundaryZ``. Only slides that can be made
+        with the remaining modes are removed. Without this the problem would be over
+        constrained when combined with those constraints.
+    tol : float, optional
+        How far from tangent to the surface a change of the boundary can be and still
+        count as a slide, as the ratio (displacement that is not a slide) / (total
+        displacement). Default is 0.05.
+    name : str, optional
+        Name of the objective function.
+
+    """
+
+    _units = "(m)"
+    _print_value_fmt = "Boundary poloidal angle error: "
+
+    def __init__(
+        self,
+        eq,
+        target=None,
+        bounds=None,
+        weight=1,
+        normalize=True,
+        normalize_target=True,
+        fixed_modes_R=None,
+        fixed_modes_Z=None,
+        tol=0.05,
+        name="boundary poloidal angle",
+    ):
+        self._fixed_modes_R = fixed_modes_R
+        self._fixed_modes_Z = fixed_modes_Z
+        self._tol = tol
+        self._target_from_user = setdefault(bounds, target)
+        super().__init__(
+            things=eq,
+            target=target,
+            bounds=bounds,
+            weight=weight,
+            normalize=normalize,
+            normalize_target=normalize_target,
+            name=name,
+        )
+
+    def build(self, use_jit=False, verbose=1):
+        """Build constant arrays.
+
+        Parameters
+        ----------
+        use_jit : bool, optional
+            Whether to just-in-time compile the objective and derivatives.
+        verbose : int, optional
+            Level of output.
+
+        """
+        eq = self.things[0]
+        surf = eq.surface
+        R_basis, Z_basis = surf.R_basis, surf.Z_basis
+        M, N = max(R_basis.M, Z_basis.M), max(R_basis.N, Z_basis.N)
+        grid = LinearGrid(rho=np.array([1.0]), M=2 * M + 1, N=2 * N, NFP=eq.NFP)
+
+        def free_modes(basis, fixed):
+            free = np.ones(basis.num_modes, dtype=bool)
+            if fixed is not None:
+                for mode in np.atleast_2d(fixed):
+                    free[basis.get_idx(*mode)] = False
+            return np.flatnonzero(free)
+
+        iR = free_modes(R_basis, self._fixed_modes_R)
+        iZ = free_modes(Z_basis, self._fixed_modes_Z)
+        BR = np.asarray(R_basis.evaluate(grid))[:, iR]
+        BZ = np.asarray(Z_basis.evaluate(grid))[:, iZ]
+        # displacement (δR, δZ) at the nodes for each free coefficient
+        B = np.block(
+            [
+                [BR, np.zeros((grid.num_nodes, iZ.size))],
+                [np.zeros((grid.num_nodes, iR.size)), BZ],
+            ]
+        )
+        # and for each mode of τ. R, Z even, odd under (θ,ζ) → (-θ,-ζ) needs τ odd
+        tau_basis = DoubleFourierSeries(
+            M=M, N=N, NFP=eq.NFP, sym="sin" if eq.sym else False
+        )
+        tau = np.asarray(tau_basis.evaluate(grid))
+        e_theta = np.asarray(surf.compute("e_theta", grid=grid)["e_theta"])
+        S = np.vstack([tau * e_theta[:, [0]], tau * e_theta[:, [2]]])
+
+        # The slides that the coefficients can represent are the intersection of the
+        # ranges of B and S, ie. the principal vectors with ~0 angle between the two
+        QB, RB = np.linalg.qr(B)
+        QS, _ = np.linalg.qr(S)
+        U, cos, _ = np.linalg.svd(QB.T @ QS, full_matrices=False)
+        sin = np.sqrt(np.clip(1 - cos**2, 0, None))
+        # rows are the inner product over the surface with each of those slides,
+        # scaled so that the value is an rms displacement in m
+        A = U[:, sin < self._tol].T @ RB / np.sqrt(grid.num_nodes)
+        self._A_R = np.zeros((A.shape[0], R_basis.num_modes))
+        self._A_Z = np.zeros((A.shape[0], Z_basis.num_modes))
+        self._A_R[:, iR] = A[:, : iR.size]
+        self._A_Z[:, iZ] = A[:, iR.size :]
+        self._dim_f = A.shape[0]
+
+        self.target, self.bounds = self._parse_target_from_user(
+            self._target_from_user,
+            self._A_R @ np.asarray(eq.Rb_lmn) + self._A_Z @ np.asarray(eq.Zb_lmn),
+            None,
+            np.arange(self._dim_f),
+        )
+        if self._normalize:
+            self._normalization = compute_scaling_factors(eq)["a"]
+
+        super().build(use_jit=use_jit, verbose=verbose)
+
+    def compute(self, params, constants=None):
+        """Compute displacement along the representable slides of the boundary.
+
+        Parameters
+        ----------
+        params : dict
+            Dictionary of equilibrium degrees of freedom, eg Equilibrium.params_dict
+        constants : dict
+            Dictionary of constant data, eg transforms, profiles etc. Defaults to
+            self.constants. (Deprecated)
+
+        Returns
+        -------
+        f : ndarray
+            Component of the boundary along each slide, in m.
+
+        """
+        return jnp.dot(self._A_R, params["Rb_lmn"]) + jnp.dot(
+            self._A_Z, params["Zb_lmn"]
+        )
 
 
 class FixLambdaGauge(FixParameters):

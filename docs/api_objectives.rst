@@ -173,6 +173,7 @@ Fixing degrees of freedom
     :recursive:
     :template: class.rst
 
+    desc.objectives.FixBoundaryPoloidalAngle
     desc.objectives.FixBoundaryR
     desc.objectives.FixBoundaryZ
     desc.objectives.FixAxisR

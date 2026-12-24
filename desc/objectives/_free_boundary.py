@@ -13,6 +13,7 @@ from desc.objectives.objective_funs import _Objective, collect_docs
 from desc.utils import (
     PRINT_WIDTH,
     Timer,
+    cross,
     errorif,
     parse_argname_change,
     setdefault,
@@ -22,6 +23,15 @@ from desc.utils import (
 from ..integrals.singularities import best_params, best_ratio
 from .linear_objectives import BoundaryRSelfConsistency, BoundaryZSelfConsistency
 from .normalization import compute_scaling_factors
+
+
+def _sheet_half_jump(sheet_data, eval_data):
+    """Half the jump of the field across the sheet current, μ₀ 𝐊 × 𝐧 / 2.
+
+    The virtual casing integral evaluated on the sheet gives the average of the field
+    on both sides of it. The field just outside is larger than that by half the jump.
+    """
+    return mu_0 / 2 * cross(sheet_data["K"], eval_data["n_rho"])
 
 
 class VacuumBoundaryError(_Objective):
@@ -741,6 +751,8 @@ class BoundaryError(_Objective):
             )
             # need extra factor of B/2 bc we're evaluating on plasma surface
             Bplasma = Bplasma + eval_data["B"] / 2
+            if self._sheet_current:
+                Bplasma = Bplasma + _sheet_half_jump(sheet_eval_data, eval_data)
 
             self._constants["source_data"] = source_data
             self._constants["eval_data"] = eval_data
@@ -866,6 +878,8 @@ class BoundaryError(_Objective):
             )
             # need extra factor of B/2 bc we're evaluating on plasma surface
             Bplasma = Bplasma + eval_data["B"] / 2
+            if self._sheet_current:
+                Bplasma = Bplasma + _sheet_half_jump(sheet_eval_data, eval_data)
 
         x = jnp.array([eval_data["R"], eval_data["phi"], eval_data["Z"]]).T
         # can always pass in field params. If they're None, it just uses the

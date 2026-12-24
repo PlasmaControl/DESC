@@ -9,6 +9,7 @@ from desc.backend import jnp, put
 from desc.coils import CoilSet, FourierXYZCoil
 from desc.equilibrium import Equilibrium
 from desc.geometry import FourierRZToroidalSurface
+from desc.grid import LinearGrid
 from desc.io import load
 from desc.magnetic_fields import OmnigenousField
 from desc.objectives import (
@@ -20,6 +21,7 @@ from desc.objectives import (
     FixAtomicNumber,
     FixAxisR,
     FixAxisZ,
+    FixBoundaryPoloidalAngle,
     FixBoundaryR,
     FixBoundaryZ,
     FixCoilCurrent,
@@ -1235,3 +1237,67 @@ def test_NAE_asym_with_sym_axis():
     conZ.build()
     assert conR._A.shape[0] == conR.dim_f
     assert conZ._A.shape[0] == conZ.dim_f
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("sym", [True, False])
+def test_fix_boundary_poloidal_angle(sym):
+    """Test that only slides of the boundary along itself are removed."""
+    M = 6
+    eq = Equilibrium(M=M, N=0, sym=sym)  # circular torus
+    con = FixBoundaryPoloidalAngle(eq)
+    con.build(verbose=0)
+    # e_theta has m=1, so slides with m <= M-1 can be represented: sin(mθ), and if not
+    # stellarator symmetric also cos(mθ) including m=0
+    assert con.dim_f == (M - 1 if sym else 2 * (M - 1) + 1)
+    np.testing.assert_allclose(con.compute_scaled_error(eq.params_dict), 0, atol=1e-14)
+
+    grid = LinearGrid(rho=1.0, M=2 * M)
+    data = eq.surface.compute(["e_theta", "n_rho"], grid=grid)
+    BR = np.asarray(eq.surface.R_basis.evaluate(grid))
+    BZ = np.asarray(eq.surface.Z_basis.evaluate(grid))
+    B = np.block([[BR, np.zeros_like(BZ)], [np.zeros_like(BR), BZ]])
+    A = np.hstack([con._A_R, con._A_Z])
+    theta = grid.nodes[:, 1]
+
+    def coeffs(v):
+        """Boundary coefficients of a displacement."""
+        c, *_ = np.linalg.lstsq(B, np.append(v[:, 0], v[:, 2]), rcond=None)
+        return c
+
+    # a slide is seen in full, as its rms displacement
+    slide = coeffs(np.sin(2 * theta)[:, None] * data["e_theta"])
+    rms = np.linalg.norm(B @ slide) / np.sqrt(grid.num_nodes)
+    np.testing.assert_allclose(np.linalg.norm(A @ slide), rms, rtol=1e-10)
+    # and a change of the shape isn't restricted
+    shape = coeffs(np.cos(2 * theta)[:, None] * data["n_rho"])
+    np.testing.assert_allclose(A @ shape, 0, atol=1e-12)
+
+
+@pytest.mark.unit
+def test_fix_boundary_poloidal_angle_fixed_modes():
+    """Test that modes fixed by other constraints are left out."""
+    eq = Equilibrium(M=6, N=1, NFP=3, sym=True)
+    fixed_R = eq.surface.R_basis.modes[np.abs(eq.surface.R_basis.modes[:, 1]) > 3]
+    fixed_Z = eq.surface.Z_basis.modes[np.abs(eq.surface.Z_basis.modes[:, 1]) > 3]
+    con = FixBoundaryPoloidalAngle(eq, fixed_modes_R=fixed_R, fixed_modes_Z=fixed_Z)
+    con.build(verbose=0)
+    assert 0 < con.dim_f
+    np.testing.assert_allclose(
+        con._A_R[:, np.abs(eq.surface.R_basis.modes[:, 1]) > 3], 0
+    )
+    np.testing.assert_allclose(
+        con._A_Z[:, np.abs(eq.surface.Z_basis.modes[:, 1]) > 3], 0
+    )
+    # together the constraints are consistent and still leave the shape free
+    cons = ObjectiveFunction(
+        (
+            FixBoundaryPoloidalAngle(eq, fixed_modes_R=fixed_R, fixed_modes_Z=fixed_Z),
+            FixBoundaryR(eq, modes=fixed_R),
+            FixBoundaryZ(eq, modes=fixed_Z),
+        )
+    )
+    cons.build(verbose=0)
+    J = cons.jac_scaled_error(cons.x(eq))
+    assert np.linalg.matrix_rank(J) == cons.dim_f
+    assert cons.dim_f < eq.Rb_lmn.size + eq.Zb_lmn.size

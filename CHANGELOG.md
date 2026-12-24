@@ -4,6 +4,7 @@ Changelog
 New Features
 
 - Adds `desc.compat.flip_magnetic_field` compatibility function to reverse the direction of an Equilibrium magnetic field.
+- Adds ``FixBoundaryPoloidalAngle`` constraint, which removes the freedom of moving the plasma boundary along itself when both ``Rb_lmn`` and ``Zb_lmn`` are free, as in free boundary solves. It doesn't restrict the shape, so it can be used in place of fixing the high order boundary modes.
 
 Breaking Changes and Deprecations
 
@@ -11,6 +12,7 @@ Breaking Changes and Deprecations
 
 Bug Fixes
 
+- Fixes the field on the outside of a sheet current in ``BoundaryError`` and ``compute_B_plasma``, which was missing half of the jump across the sheet. This changes the results of free boundary solves with a sheet current [#2437](https://github.com/PlasmaControl/DESC/issues/2437).
 - Fixes ``desc.set_device("gpu")`` raising ``ValueError`` when ``CUDA_VISIBLE_DEVICES`` lists GPU UUIDs or prefixes of them.
 - Fixes ``perturb`` with NumPy array weights and with 2D weight matrices.
 - Fixes loss of accuracy in ``SplineMagneticField`` near the toroidal angle wrap by computing toroidal derivatives periodically.

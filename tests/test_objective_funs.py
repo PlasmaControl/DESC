@@ -30,7 +30,7 @@ from desc.equilibrium import Equilibrium
 from desc.examples import get
 from desc.geometry import FourierPlanarCurve, FourierRZToroidalSurface, FourierXYZCurve
 from desc.grid import ConcentricGrid, Grid, LinearGrid, QuadratureGrid
-from desc.integrals import Bounce2D
+from desc.integrals import Bounce2D, compute_B_plasma
 from desc.io import load
 from desc.magnetic_fields import (
     CurrentPotentialField,
@@ -788,6 +788,44 @@ class TestObjectiveFunction:
             - obj.compute_scaled_error(x - h * (dx + dxb))
         ) / (2 * h)
         np.testing.assert_allclose(df, df_fd, rtol=1e-5, atol=1e-6 * np.abs(df).max())
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("eq_fixed", [False, True])
+    def test_boundary_error_sheet_current_jump(self, eq_fixed):
+        """Test that the field on the outside of the sheet current is used."""
+        # Vacuum torus with B_in = B0*R0/R. The external field is -B_in, and the sheet
+        # adds 2*B_in inside and nothing outside. So B_out = -B_in, and with p=0 all
+        # the boundary conditions hold exactly. See GH issue #2437.
+        R0, a, B0 = 3.0, 1.0, 1.0
+        surface = FourierCurrentPotentialField(
+            G=-4 * np.pi * B0 * R0 / mu_0,
+            R_lmn=[R0, a],
+            modes_R=[[0, 0], [1, 0]],
+            Z_lmn=[-a],
+            modes_Z=[[-1, 0]],
+        )
+        Psi = 2 * np.pi * B0 * R0 * (R0 - np.sqrt(R0**2 - a**2))
+        eq = Equilibrium(L=8, M=8, N=0, surface=surface, Psi=Psi)
+        eq.solve(verbose=0, ftol=1e-10)
+        grid = LinearGrid(rho=np.array([1.0]), M=16, N=16, NFP=1, sym=False)
+        Bin = eq.compute("|B|", grid=grid)["|B|"]
+
+        # the sheet cancels twice the interior field outside of the surface
+        Bout = compute_B_plasma(eq, grid, grid)
+        np.testing.assert_allclose(Bout / Bin[:, None], 0, atol=1e-3)
+
+        field = ToroidalMagneticField(B0=-B0, R0=R0)
+        obj = BoundaryError(
+            eq,
+            field,
+            source_grid=grid,
+            eval_grid=grid,
+            eq_fixed=eq_fixed,
+            field_fixed=not eq_fixed,
+        )
+        obj.build(verbose=0)
+        f = obj.compute_scaled_error(*obj.xs(eq if not eq_fixed else field))
+        np.testing.assert_allclose(f, 0, atol=2e-3)
 
     @pytest.mark.unit
     def test_boundary_error_vacuum(self):

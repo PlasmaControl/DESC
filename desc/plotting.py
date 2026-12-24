@@ -429,15 +429,19 @@ def _compute_Bn(
     elif (
         isinstance(plot_grid, LinearGrid)
         and not plot_grid.sym
+        and (plot_grid.fft_poloidal or plot_grid._poloidal_endpoint)
+        and (plot_grid.fft_toroidal or plot_grid._toroidal_endpoint)
         and islinspaced(plot_grid.nodes[plot_grid.unique_theta_idx, 1])
         and islinspaced(plot_grid.nodes[plot_grid.unique_zeta_idx, 2])
     ):
+        theta = plot_grid.nodes[plot_grid.unique_theta_idx, 1]
+        zeta = plot_grid.nodes[plot_grid.unique_zeta_idx, 2]
         if plot_grid._poloidal_endpoint:
             theta_endpoint = True
-            theta = plot_grid.nodes[plot_grid.unique_theta_idx[0:-1], 1]
+            theta = theta[:-1]
         if plot_grid._toroidal_endpoint:
             zeta_endpoint = True
-            zeta = plot_grid.nodes[plot_grid.unique_zeta_idx[0:-1], 2]
+            zeta = zeta[:-1]
         vc_grid = LinearGrid(
             theta=theta,
             zeta=zeta,

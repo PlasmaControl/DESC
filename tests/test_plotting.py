@@ -17,6 +17,7 @@ from desc.basis import (
 )
 from desc.coils import CoilSet, FourierXYZCoil, MixedCoilSet
 from desc.compute import data_index
+from desc.equilibrium import Equilibrium
 from desc.examples import get
 from desc.geometry import FourierRZToroidalSurface, FourierXYZCurve
 from desc.grid import ConcentricGrid, Grid, LinearGrid, QuadratureGrid
@@ -279,6 +280,22 @@ class TestPlot2D:
             grid=LinearGrid(M=30, N=30, NFP=eq.NFP, endpoint=True),
         )
         return fig
+
+    @pytest.mark.unit
+    def test_2d_plot_Bn_single_endpoint(self):
+        """Test 2d plotting of Bn on a grid with an endpoint in only one angle."""
+        eq = Equilibrium(L=2, M=2, N=1)
+        field = PoloidalMagneticField(1, 1, 1)
+        field_grid = LinearGrid(M=4, N=4)
+        grid1 = LinearGrid(theta=13, zeta=11, endpoint=True)
+        grid2 = LinearGrid(theta=np.linspace(0, 2 * np.pi, 13), zeta=10)
+        _, _, data1 = plot_2d(
+            eq, "B*n", field=field, field_grid=field_grid, grid=grid1, return_data=True
+        )
+        _, _, data2 = plot_2d(
+            eq, "B*n", field=field, field_grid=field_grid, grid=grid2, return_data=True
+        )
+        np.testing.assert_allclose(data2["B*n"], data1["B*n"][:, :-1], atol=1e-12)
 
 
 class TestPlot3D:

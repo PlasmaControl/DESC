@@ -24,6 +24,7 @@ from desc.integrals import (
     Bounce2D,
     DFTInterpolator,
     FFTInterpolator,
+    lattice_eval_grid,
     line_integrals,
     singular_integral,
     surface_averages,
@@ -706,6 +707,47 @@ class TestSingularities:
         J1 = vmap(lambda ds: jax.jvp(lambda s: plain(e, s), (s,), (ds,))[1])(dss)
         J2 = vmap(lambda ds: jax.jvp(lambda s: linearized(e, s), (s,), (ds,))[1])(dss)
         np.testing.assert_allclose(J2, J1, rtol=1e-9, atol=1e-11 * np.abs(J1).max())
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("sym", [False, True])
+    def test_singular_integral_lattice_eval_grid(self, sym):
+        """Test evaluating at a subset of the source nodes, without truncation."""
+        eq = get("HELIOTRON")
+        source_grid = LinearGrid(M=6, N=4, NFP=eq.NFP)
+        eval_grid = lattice_eval_grid(source_grid, M=3, N=2, sym=sym)
+        assert eval_grid.num_nodes == (4 if sym else 7) * 5
+        np.testing.assert_allclose(eval_grid.weights.sum(), 4 * np.pi**2)
+        full = FFTInterpolator(source_grid, source_grid, 5, 5, 6)
+        sub = FFTInterpolator(eval_grid, source_grid, 5, 5, 6)
+        assert full._eval_idx is None
+        idx = sub._eval_idx
+        np.testing.assert_allclose(
+            source_grid.nodes[idx, 1:], eval_grid.nodes[:, 1:], atol=1e-14
+        )
+
+        kernel = kernels["biot_savart"]
+        assert _can_linearize(sub, kernel)
+        keys = kernel.keys + ["|e_theta x e_zeta|", "omega"]
+        data = eq.compute(keys, grid=source_grid)
+        s = {key: data[key] for key in keys}
+        rng = np.random.default_rng(0)
+        ds = {
+            key: jnp.asarray(rng.standard_normal(val.shape)) for key, val in s.items()
+        }
+
+        def fun(integral, interpolator, idx):
+            def f(s):
+                e = {key: s[key][idx] for key in kernel.keys}
+                return integral(e, s, kernel, interpolator, 7)
+
+            return jax.jvp(f, (s,), (ds,))
+
+        # value and derivative should be those on the full grid at the same nodes
+        f, df = fun(_singular_integral, full, np.arange(source_grid.num_nodes))
+        for integral in [_singular_integral, _singular_integral_linearized]:
+            f_sub, df_sub = fun(integral, sub, idx)
+            np.testing.assert_allclose(f_sub, f[idx], atol=1e-11 * np.abs(f).max())
+            np.testing.assert_allclose(df_sub, df[idx], atol=1e-11 * np.abs(df).max())
 
     @pytest.mark.unit
     def test_singular_integral_not_linearized(self):

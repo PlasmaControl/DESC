@@ -3,6 +3,7 @@ Changelog
 
 Performance Improvements
 
+- ``FFTInterpolator`` can evaluate singular integrals at any subset of the nodes of the source grid, eg. from ``desc.integrals.lattice_eval_grid``, with a cost and memory proportional to the number of evaluation nodes. ``BoundaryError`` uses it when given such an ``eval_grid``.
 - Less overhead when updating the targets of linear constraints and reading ``params_dict``, which adds up when an equilibrium is perturbed and re-solved many times (eg in ``ProximalProjection``), especially on a GPU.
 
 

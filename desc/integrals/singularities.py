@@ -19,7 +19,7 @@ from desc.backend import (
     vmap,
 )
 from desc.batching import batch_map, vmap_chunked
-from desc.grid import LinearGrid
+from desc.grid import Grid, LinearGrid
 from desc.io import IOAble
 from desc.utils import (
     arrays_and_rebuild,
@@ -437,6 +437,87 @@ class _BIESTInterpolator(IOAble, ABC):
         """
 
 
+def _lattice_indices(eval_grid, source_grid):
+    """Indices of the eval nodes in source_grid, or None if they are not a subset.
+
+    Also None when it is a regular grid as large as the source grid, as there is nothing
+    to select.
+    """
+    if not source_grid.can_fft2 or eval_grid.num_nodes > source_grid.num_nodes:
+        return None
+    if eval_grid.can_fft2 and eval_grid.num_nodes == source_grid.num_nodes:
+        return None
+    if eval_grid.NFP != source_grid.NFP:
+        return None
+    nt, nz = source_grid.num_theta, source_grid.num_zeta
+    t = np.asarray(eval_grid.nodes[:, 1]) * nt / (2 * np.pi)
+    z = np.asarray(eval_grid.nodes[:, 2]) * nz * source_grid.NFP / (2 * np.pi)
+    it, iz = np.rint(t), np.rint(z)
+    if not (np.allclose(t, it, atol=1e-8) and np.allclose(z, iz, atol=1e-8)):
+        return None
+    # nodes are ordered with θ varying fastest
+    return (it.astype(int) % nt) + nt * (iz.astype(int) % nz)
+
+
+def _periodic_weights(idx, n):
+    """Trapezoidal weights of nodes idx of a periodic grid, in units of its spacing."""
+    gap = np.diff(np.append(idx, idx[0] + n))
+    return (gap + np.roll(gap, 1)) / 2
+
+
+def lattice_eval_grid(source_grid, M, N, sym=False):
+    """Coarse grid made of nodes of ``source_grid``, to evaluate singular integrals at.
+
+    The source grid of a singular integral has to resolve the kernel, but the result can
+    often be sampled at far fewer points. When these are nodes of the source grid the
+    fast path of ``FFTInterpolator`` can be used, with a cost proportional to the number
+    of evaluation points.
+
+    Parameters
+    ----------
+    source_grid : LinearGrid
+        Grid with uniform nodes over one field period.
+    M, N : int
+        Poloidal and toroidal resolution needed. The grid has 2M+1 nodes in θ (about
+        half of that if ``sym``) and 2N+1 in ζ, or those of ``source_grid`` if fewer.
+        The nodes are uniformly spaced only if this divides the number of nodes of
+        ``source_grid``, otherwise the weights account for the uneven spacing.
+    sym : bool
+        Whether to only keep nodes with θ ∈ [0, π], for stellarator symmetric results.
+
+    Returns
+    -------
+    grid : Grid
+        Grid with a subset of the nodes of ``source_grid``. Its weights add up to the
+        area of the full domain.
+
+    """
+    errorif(not source_grid.can_fft2, ValueError, "source_grid must be uniform.")
+    nt, nz, NFP = source_grid.num_theta, source_grid.num_zeta, source_grid.NFP
+    kt, kz = min(nt, 2 * M + 1), min(nz, 2 * N + 1)
+    it, iz = np.arange(kt) * nt // kt, np.arange(kz) * nz // kz
+    if sym:
+        # (θ,ζ) and (-θ,-ζ) are equivalent, so nodes on (0, π) count twice
+        it = it[2 * it <= nt]
+        both = np.unique(np.append(it, -it % nt))
+        wt = _periodic_weights(both, nt)[np.searchsorted(both, it)]
+        wt = wt * np.where((it == 0) | (2 * it == nt), 1, 2)
+    else:
+        wt = _periodic_weights(it, nt)
+    wz = _periodic_weights(iz, nz) * NFP
+    ht, hz = 2 * np.pi / nt, 2 * np.pi / nz / NFP
+    t, z = (a.flatten() for a in np.meshgrid(it * ht, iz * hz))
+    wt, wz = (a.flatten() for a in np.meshgrid(wt * ht, wz * hz))
+    one = np.ones_like(t)
+    return Grid(
+        nodes=np.column_stack([source_grid.nodes[0, 0] * one, t, z]),
+        spacing=np.column_stack([one, wt, wz]),
+        weights=wt * wz,
+        NFP=NFP,
+        is_meshgrid=True,
+    )
+
+
 class FFTInterpolator(_BIESTInterpolator):
     """FFT interpolation operator required for high order singular integration.
 
@@ -446,7 +527,10 @@ class FFTInterpolator(_BIESTInterpolator):
         Evaluation and source points for the integral transform.
         Tensor-product grid in (ρ, θ, ζ) with uniformly spaced nodes
         (θ, ζ) ∈ [0, 2π) × [0, 2π/NFP).
-        ``eval_grid`` resolution should at least match ``source_grid``.
+        ``eval_grid`` resolution should at least match ``source_grid``, unless its
+        nodes are a subset of the nodes of ``source_grid``. In that case it can be any
+        type of grid, and the cost of the integral is proportional to its size. See
+        ``lattice_eval_grid``.
     st, sz : int
         Extent of support is an ``st`` × ``sz`` subset
         of the full domain (θ,ζ) ∈ [0, 2π)² of ``source_grid``.
@@ -456,18 +540,24 @@ class FFTInterpolator(_BIESTInterpolator):
 
     """
 
+    _io_attrs_ = _BIESTInterpolator._io_attrs_ + ["_eval_idx"]
+
     def __init__(self, eval_grid, source_grid, st, sz, q, **kwargs):
         st = parse_argname_change(st, kwargs, "s", "st")
-        assert eval_grid.can_fft2, "Got False for eval_grid.can_fft2."
+        # indices of the eval nodes in the source grid, None if not a proper subset
+        self._eval_idx = _lattice_indices(eval_grid, source_grid)
+        assert (
+            self._eval_idx is not None or eval_grid.can_fft2
+        ), "Got False for eval_grid.can_fft2."
         warnif(
-            eval_grid.num_theta < source_grid.num_theta,
+            self._eval_idx is None and eval_grid.num_theta < source_grid.num_theta,
             msg="Frequency spectrum of FFT interpolation will be truncated because "
             "the evaluation grid has less resolution than the source grid.\n"
             f"Got eval_grid.num_theta = {eval_grid.num_theta} < "
             f"{source_grid.num_theta} = source_grid.num_theta.",
         )
         warnif(
-            eval_grid.num_zeta < source_grid.num_zeta,
+            self._eval_idx is None and eval_grid.num_zeta < source_grid.num_zeta,
             msg="Frequency spectrum of FFT interpolation will be truncated because "
             "the evaluation grid has less resolution than the source grid.\n"
             f"Got eval_grid.num_zeta = {eval_grid.num_zeta} < "
@@ -508,15 +598,19 @@ class FFTInterpolator(_BIESTInterpolator):
         # https://github.com/f0uriest/interpax/issues/53
         # for is_fourier to do anything.
         shape = f.shape[1:]
-        return fft_interp2d(
+        # a subset of the source nodes is interpolated on all of them and then selected,
+        # which unlike interpolating to a coarser grid does not truncate the spectrum
+        grid = self._eval_grid if self._eval_idx is None else self._source_grid
+        fi = fft_interp2d(
             self._source_grid.meshgrid_reshape(f, "rtz")[0],
-            n1=self._eval_grid.num_theta,
-            n2=self._eval_grid.num_zeta,
+            n1=grid.num_theta,
+            n2=grid.num_zeta,
             sx=self._shift_t[i],
             sy=self._shift_z[i],
             dx=self._ht,
             dy=self._hz,
-        ).reshape(self._eval_grid.num_nodes, *shape, order="F")
+        ).reshape(grid.num_nodes, *shape, order="F")
+        return fi if self._eval_idx is None else fi[self._eval_idx]
 
 
 class DFTInterpolator(_BIESTInterpolator):
@@ -894,16 +988,18 @@ def _can_linearize(interpolator, kernel):
 
     See ``_singular_integral_linearized``. This needs the interpolation to the polar
     nodes to be a convolution over the source grid, which holds for FFT interpolation
-    between identical grids, and the matrix to fit comfortably in memory.
+    when the eval nodes are nodes of the source grid, and the matrix to fit comfortably
+    in memory.
     """
     if not use_jax or not isinstance(interpolator, FFTInterpolator):
         return False
     eval_grid, source_grid = interpolator._eval_grid, interpolator._source_grid
-    if (eval_grid.num_theta, eval_grid.num_zeta, eval_grid.NFP) != (
+    same = (eval_grid.num_theta, eval_grid.num_zeta, eval_grid.NFP) == (
         source_grid.num_theta,
         source_grid.num_zeta,
         source_grid.NFP,
-    ):
+    )
+    if not same and interpolator._eval_idx is None:
         return False
     # size of ∂f/∂(source data), with ~6 components of data per source node
     nbytes = 8 * kernel.ndim * 8 * eval_grid.num_nodes * source_grid.num_nodes
@@ -977,7 +1073,7 @@ def _singular_integral_operator(e, s, kernel, interpolator, chunk_size=None):
     kernel : callable
         Kernel function, see ``singular_integral``.
     interpolator : FFTInterpolator
-        Interpolator between identical grids.
+        Interpolator with evaluation nodes that are nodes of the source grid.
     chunk_size : int or None
         Size to split the evaluation nodes into chunks.
 
@@ -1055,10 +1151,21 @@ def _singular_integral_operator(e, s, kernel, interpolator, chunk_size=None):
     # Interpolation to polar node q is a convolution over the source grid, so its
     # matrix is given by the interpolant of a point source at node 0 (θ=0, ζ=0):
     # interp_q(f)[i] = Σ_j kappa[q, i-j] f[j]
-    delta = jnp.zeros(ns).at[0].set(1.0)
-    kappa = vmap_chunked(lambda q: interpolator(delta, q), chunk_size=chunk_size)(
-        jnp.arange(nq)
-    )
+    # (on all the source nodes, also when the eval nodes are only some of them)
+    delta = source_grid.meshgrid_reshape(jnp.zeros(ns).at[0].set(1.0), "rtz")[0]
+
+    def point_source(q):
+        return fft_interp2d(
+            delta,
+            n1=nt,
+            n2=nz,
+            sx=interpolator.shift_t[q],
+            sy=interpolator.shift_z[q],
+            dx=ht,
+            dy=hz,
+        ).reshape(ns, order="F")
+
+    kappa = vmap_chunked(point_source, chunk_size=chunk_size)(jnp.arange(nq))
     # nodes are ordered with θ varying fastest
     src_t, src_z = jnp.arange(ns) % nt, jnp.arange(ns) // nt
 
@@ -1104,7 +1211,9 @@ def _singular_integral_operator(e, s, kernel, interpolator, chunk_size=None):
     chunk = {key: e[key] for key in ekeys}
     chunk.update({"polar " + key: polar[key] for key in pkeys})
     chunk["theta"], chunk["zeta"] = eval_theta, eval_zeta
-    chunk["t"], chunk["z"] = jnp.arange(ne) % nt, jnp.arange(ne) // nt
+    idx = interpolator._eval_idx
+    idx = jnp.arange(ne) if idx is None else jnp.asarray(idx)
+    chunk["t"], chunk["z"] = idx % nt, idx // nt
     return batch_map(rows, chunk, chunk_size)
 
 

@@ -1,6 +1,16 @@
 Changelog
 =========
 
+Performance Improvements
+
+- ``FFTInterpolator`` can evaluate singular integrals at any subset of the nodes of the source grid, eg. from ``desc.integrals.lattice_eval_grid``, with a cost and memory proportional to the number of evaluation nodes. ``BoundaryError`` uses it when given such an ``eval_grid``.
+- The derivative of singular integrals with ``FFTInterpolator`` is formed with a local interpolation to the polar nodes, which needs much less work and memory for dense source grids. Its matrix is applied as it is formed and only stored if there is more than one chunk of tangents to reuse it for, so ``jac_chunk_size`` should be large and memory is controlled by ``B_plasma_chunk_size``.
+- Less overhead when updating the targets of linear constraints and reading ``params_dict``, which adds up when an equilibrium is perturbed and re-solved many times (eg in ``ProximalProjection``), especially on a GPU.
+
+
+v0.17.4
+-------
+
 New Features
 
 - Adds `desc.compat.flip_magnetic_field` compatibility function to reverse the direction of an Equilibrium magnetic field.
@@ -45,6 +55,9 @@ Performance Improvements
 - Additional memory reductions for ``LinearConstraintProjection`` base memory usage.
 - Reduces the compilation time of custom `qr_multiply` algorithm.
 - Removes a temporary copy of the full output in chunked computations (e.g. Jacobians with `jac_chunk_size`) when the chunk size does not evenly divide the batched dimension.
+- Faster free boundary solves with a fixed external field (``field_fixed=True``): the jacobian of ``BoundaryError`` and ``VacuumBoundaryError`` no longer pushes every tangent through the Biot-Savart sum over the coils (the derivative of the field wrt position is found once per point instead), and the derivative of the virtual casing integral (``singular_integral`` with ``FFTInterpolator`` on matching grids) is formed once as a dense matrix and applied to all tangents by matrix multiplication. Objectives can opt in to linearizing once per jacobian instead of once per chunk of tangents with ``_Objective._jvp_linearize``.
+- ``ProximalProjection`` reuses the factorization of the equilibrium constraint jacobian from the last accepted point to perturb the equilibrium for each trial step, instead of recomputing the jacobian and its SVD. Can be turned off with ``perturb_options={"reuse_factorization": False}``.
+- Less overhead when updating the targets of linear constraints and reading ``params_dict``, which adds up when an equilibrium is perturbed and re-solved many times (eg in ``ProximalProjection``), especially on a GPU.
 - ``lsq-exact`` (and ``proximal-lsq-exact``) stops when a rejected step is already smaller than ``xtol`` instead of shrinking the trust region until a step of negligible size is accepted. This saves many function evaluations at the end of an optimization when the objective is only evaluated approximately, as with ``ProximalProjection``.
 - ``field_line_integrate`` no longer recompiles its ODE solver on every call: repeated calls with the same inputs reuse the compiled solver.
 - Stores the surface labels ``rho`` and ``zeta`` as floats, so that surfaces labelled with an int or a float share compiled code.

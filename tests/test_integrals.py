@@ -13,7 +13,8 @@ from scipy.special import ellipe, ellipk, ellipkm1
 from tests.test_interp_utils import _c_1d, _c_1d_nyquist_freq, _c_2d, _c_2d_nyquist_freq
 from tests.test_plotting import tol_1d
 
-from desc.backend import jnp, vmap
+from desc import config as desc_config
+from desc.backend import jax, jnp, vmap
 from desc.basis import FourierZernikeBasis
 from desc.equilibrium import Equilibrium
 from desc.equilibrium.coords import get_rtz_grid
@@ -24,6 +25,7 @@ from desc.integrals import (
     Bounce2D,
     DFTInterpolator,
     FFTInterpolator,
+    lattice_eval_grid,
     line_integrals,
     singular_integral,
     surface_averages,
@@ -47,12 +49,17 @@ from desc.integrals.quad_utils import (
     tanh_sinh,
 )
 from desc.integrals.singularities import (
+    _can_linearize,
+    _can_store_operator,
     _get_quadrature_nodes,
     _kernel_nr_over_r3,
     _local_params,
+    _singular_integral,
+    _singular_integral_linearized,
     _vanilla_params,
     best_params,
     best_ratio,
+    kernels,
 )
 from desc.integrals.surface_integral import _get_grid_surface
 from desc.transform import Transform
@@ -644,6 +651,148 @@ class TestSingularities:
         data = eq.compute(_kernel_nr_over_r3.keys + ["|e_theta x e_zeta|"], grid=grid)
         err = singular_integral(data, data, "nr_over_r3", interpolator, chunk_size=50)
         np.testing.assert_array_less(np.abs(2 * np.pi + err), es)
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("kernel", ["biot_savart", "biot_savart_A", "1_over_r"])
+    @pytest.mark.parametrize("chunk_size", [None, 7])
+    @pytest.mark.parametrize("even", [False, True])
+    def test_singular_integral_linearized(self, kernel, chunk_size, even):
+        """Test the matrix form of the derivative of the singular integral.
+
+        The JVP and VJP through the dense linearization should match differentiating
+        the integration routine itself.
+        """
+        eq = get("HELIOTRON")
+        if even:  # grid with nyquist modes
+            grid = LinearGrid(theta=8, zeta=6, NFP=eq.NFP)
+        else:
+            grid = LinearGrid(M=4, N=3, NFP=eq.NFP)
+        interpolator = FFTInterpolator(grid, grid, 5, 5, 6)
+        kernel = kernels[kernel]
+        assert _can_linearize(interpolator, kernel)
+        keys = kernel.keys + ["|e_theta x e_zeta|", "omega"]
+        data = eq.compute(keys, grid=grid)
+        e = {key: data[key] for key in kernel.keys}
+        s = {key: data[key] for key in keys}
+
+        def plain(e, s):
+            return _singular_integral(e, s, kernel, interpolator, chunk_size)
+
+        def linearized(e, s):
+            return _singular_integral_linearized(e, s, kernel, interpolator, chunk_size)
+
+        rng = np.random.default_rng(0)
+        de = {
+            key: jnp.asarray(rng.standard_normal(val.shape)) for key, val in e.items()
+        }
+        ds = {
+            key: jnp.asarray(rng.standard_normal(val.shape)) for key, val in s.items()
+        }
+        f1, df1 = jax.jvp(plain, (e, s), (de, ds))
+        f2, df2 = jax.jvp(linearized, (e, s), (de, ds))
+        scale = np.abs(df1).max()
+        np.testing.assert_allclose(f2, f1, rtol=1e-12, atol=1e-12 * np.abs(f1).max())
+        np.testing.assert_allclose(df2, df1, rtol=1e-9, atol=1e-11 * scale)
+
+        # reverse mode goes through the transpose of the same matrix
+        ct = jnp.asarray(rng.standard_normal(f1.shape))
+        g1 = jax.grad(lambda e, s: jnp.sum(ct * plain(e, s)), argnums=(0, 1))(e, s)
+        g2 = jax.grad(lambda e, s: jnp.sum(ct * linearized(e, s)), argnums=(0, 1))(e, s)
+        for a, b in zip(jax.tree_util.tree_leaves(g2), jax.tree_util.tree_leaves(g1)):
+            np.testing.assert_allclose(a, b, rtol=1e-9, atol=1e-11 * np.abs(b).max())
+
+        # many tangents at once, as for a jacobian
+        dss = {
+            key: jnp.asarray(rng.standard_normal((3, *val.shape)))
+            for key, val in s.items()
+        }
+        J1 = vmap(lambda ds: jax.jvp(lambda s: plain(e, s), (s,), (ds,))[1])(dss)
+        J2 = vmap(lambda ds: jax.jvp(lambda s: linearized(e, s), (s,), (ds,))[1])(dss)
+        np.testing.assert_allclose(J2, J1, rtol=1e-9, atol=1e-11 * np.abs(J1).max())
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("sym", [False, True])
+    def test_singular_integral_lattice_eval_grid(self, sym):
+        """Test evaluating at a subset of the source nodes, without truncation."""
+        eq = get("HELIOTRON")
+        source_grid = LinearGrid(M=6, N=4, NFP=eq.NFP)
+        eval_grid = lattice_eval_grid(source_grid, M=3, N=2, sym=sym)
+        assert eval_grid.num_nodes == (4 if sym else 7) * 5
+        np.testing.assert_allclose(eval_grid.weights.sum(), 4 * np.pi**2)
+        full = FFTInterpolator(source_grid, source_grid, 5, 5, 6)
+        sub = FFTInterpolator(eval_grid, source_grid, 5, 5, 6)
+        assert full._eval_idx is None
+        idx = sub._eval_idx
+        np.testing.assert_allclose(
+            source_grid.nodes[idx, 1:], eval_grid.nodes[:, 1:], atol=1e-14
+        )
+
+        kernel = kernels["biot_savart"]
+        assert _can_linearize(sub, kernel)
+        keys = kernel.keys + ["|e_theta x e_zeta|", "omega"]
+        data = eq.compute(keys, grid=source_grid)
+        s = {key: data[key] for key in keys}
+        rng = np.random.default_rng(0)
+        ds = {
+            key: jnp.asarray(rng.standard_normal(val.shape)) for key, val in s.items()
+        }
+
+        def fun(integral, interpolator, idx):
+            def f(s):
+                e = {key: s[key][idx] for key in kernel.keys}
+                return integral(e, s, kernel, interpolator, 7)
+
+            return jax.jvp(f, (s,), (ds,))
+
+        # value and derivative should be those on the full grid at the same nodes
+        f, df = fun(_singular_integral, full, np.arange(source_grid.num_nodes))
+        for integral in [_singular_integral, _singular_integral_linearized]:
+            f_sub, df_sub = fun(integral, sub, idx)
+            np.testing.assert_allclose(f_sub, f[idx], atol=1e-11 * np.abs(f).max())
+            np.testing.assert_allclose(df_sub, df[idx], atol=1e-11 * np.abs(df).max())
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("chunk_size", [None, 7])
+    def test_singular_integral_operator_not_stored(self, chunk_size, monkeypatch):
+        """Test applying the derivative of the integral with and without storing it."""
+        eq = get("HELIOTRON")
+        grid = LinearGrid(M=4, N=3, NFP=eq.NFP)
+        interpolator = FFTInterpolator(grid, grid, 5, 5, 6)
+        kernel = kernels["biot_savart"]
+        keys = kernel.keys + ["|e_theta x e_zeta|", "omega"]
+        data = eq.compute(keys, grid=grid)
+        s = {key: data[key] for key in keys}
+        rng = np.random.default_rng(0)
+        dss = {
+            key: jnp.asarray(rng.standard_normal((3, *val.shape)))
+            for key, val in s.items()
+        }
+
+        def f(s):
+            e = {key: s[key] for key in kernel.keys}
+            return _singular_integral_linearized(e, s, kernel, interpolator, chunk_size)
+
+        # jvp applies the matrix as it is formed, linearize stores it to reuse it
+        J1 = vmap(lambda ds: jax.jvp(f, (s,), (ds,))[1])(dss)
+        J2 = vmap(jax.linearize(f, s)[1])(dss)
+        np.testing.assert_allclose(J2, J1, rtol=1e-9, atol=1e-11 * np.abs(J1).max())
+
+        assert _can_store_operator(interpolator, kernel)
+        monkeypatch.setitem(desc_config, "avail_mem", 1e-6)
+        assert _can_linearize(interpolator, kernel)
+        assert not _can_store_operator(interpolator, kernel)
+
+    @pytest.mark.unit
+    def test_singular_integral_not_linearized(self):
+        """Test the cases where the plain derivative of the integral is kept."""
+        eq = get("HELIOTRON")
+        grid = LinearGrid(M=4, N=3, NFP=eq.NFP)
+        kernel = kernels["biot_savart"]
+        # interpolation is only a convolution for FFT interpolation on the same grid
+        assert not _can_linearize(DFTInterpolator(grid, grid, 5, 5, 6), kernel)
+        with pytest.warns(UserWarning, match="truncated"):
+            coarse = FFTInterpolator(LinearGrid(M=2, N=3, NFP=eq.NFP), grid, 5, 5, 6)
+        assert not _can_linearize(coarse, kernel)
 
     @pytest.mark.unit
     @pytest.mark.parametrize("interpolator", [FFTInterpolator, DFTInterpolator])

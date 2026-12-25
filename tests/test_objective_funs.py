@@ -38,6 +38,7 @@ from desc.magnetic_fields import (
     OmnigenousField,
     PoloidalMagneticField,
     SplineMagneticField,
+    SumMagneticField,
     ToroidalMagneticField,
     VerticalMagneticField,
 )
@@ -742,6 +743,43 @@ class TestObjectiveFunction:
             BoundaryError(eq, field, eq_fixed=True, field_fixed=True)
 
     @pytest.mark.unit
+    def test_boundary_error_fixed_field_derivative(self):
+        """Test the derivative rule for a fixed field against plain AD."""
+        from desc.objectives._free_boundary import _fixed_field_at_points
+
+        coil = FourierXYZCoil(5e5)
+        coilset = CoilSet.linspaced_angular(coil, n=6, check_intersection=False)
+        field = [coilset, ToroidalMagneticField(1.0, 10.0)]
+        field = SumMagneticField(field)
+        grids = [LinearGrid(N=20), None]
+        rng = np.random.default_rng(0)
+        x = jnp.asarray(
+            np.array([10.0, 0.0, 0.0]) + rng.uniform(-0.3, 0.3, size=(7, 3))
+        )
+
+        def plain(x):
+            return field.compute_magnetic_field(
+                x, source_grid=grids, basis="rpz", chunk_size=4
+            )
+
+        def fixed(x):
+            return _fixed_field_at_points(field, x, grids, chunk_size=4)
+
+        np.testing.assert_allclose(fixed(x), plain(x), rtol=1e-14)
+        np.testing.assert_allclose(jax.jit(fixed)(x), plain(x), rtol=1e-12)
+        J = jax.jacfwd(plain)(x)
+        np.testing.assert_allclose(jax.jacfwd(fixed)(x), J, rtol=1e-10, atol=1e-14)
+        np.testing.assert_allclose(jax.jacrev(fixed)(x), J, rtol=1e-10, atol=1e-14)
+        np.testing.assert_allclose(
+            jax.jit(jax.jacfwd(fixed))(x), J, rtol=1e-10, atol=1e-14
+        )
+        # second derivatives go through the rule twice
+        H = jax.jacfwd(jax.jacfwd(plain))(x)
+        np.testing.assert_allclose(
+            jax.jacfwd(jax.jacfwd(fixed))(x), H, rtol=1e-8, atol=1e-12
+        )
+
+    @pytest.mark.unit
     def test_boundary_error_sheet_current_derivative(self):
         """Test BoundaryError derivative through surface with sheet current."""
         # ProximalProjection differentiates with Rb_lmn, Zb_lmn held fixed, so the
@@ -788,6 +826,56 @@ class TestObjectiveFunction:
             - obj.compute_scaled_error(x - h * (dx + dxb))
         ) / (2 * h)
         np.testing.assert_allclose(df, df_fd, rtol=1e-5, atol=1e-6 * np.abs(df).max())
+
+    @pytest.mark.unit
+    def test_boundary_error_jacobian_linearized(self):
+        """Test jacobian of BoundaryError with a fixed field against plain AD.
+
+        With a fixed field the jacobian is found by linearizing the objective once,
+        with custom rules for the coil field and the virtual casing integral.
+        """
+        coil = FourierXYZCoil(5e5)
+        coilset = CoilSet.linspaced_angular(coil, n=8, check_intersection=False)
+        coil_grid = LinearGrid(N=20)
+        eq = Equilibrium(L=2, M=2, N=2, Psi=np.pi)
+        grid = LinearGrid(M=4, N=4, NFP=eq.NFP)
+
+        def make(field_fixed):
+            obj = ObjectiveFunction(
+                BoundaryError(
+                    eq,
+                    coilset,
+                    field_grid=coil_grid,
+                    field_fixed=field_fixed,
+                    source_grid=grid,
+                    eval_grid=grid,
+                    s=5,
+                    q=6,
+                    B_plasma_chunk_size=20,
+                    bs_chunk_size=30,
+                ),
+                jac_chunk_size=7,
+            )
+            obj.build(verbose=0)
+            return obj
+
+        obj = make(field_fixed=True)
+        assert obj.objectives[0]._jvp_linearize
+        x = obj.x(eq)
+        J = obj.jac_scaled_error(x)
+        g = obj.grad(x)
+
+        # the same with the field as a (fixed in value) thing uses plain AD throughout
+        ref = make(field_fixed=False)
+        assert not ref.objectives[0]._jvp_linearize
+        xr = ref.x(eq, coilset)
+        Jr = ref.jac_scaled_error(xr)[:, : x.size]
+        gr = ref.grad(xr)[: x.size]
+        np.testing.assert_allclose(
+            obj.compute_scaled_error(x), ref.compute_scaled_error(xr)
+        )
+        np.testing.assert_allclose(J, Jr, rtol=1e-8, atol=1e-10 * np.abs(Jr).max())
+        np.testing.assert_allclose(g, gr, rtol=1e-8, atol=1e-10 * np.abs(gr).max())
 
     @pytest.mark.unit
     def test_boundary_error_vacuum(self):

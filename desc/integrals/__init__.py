@@ -6,6 +6,7 @@ from .singularities import (
     DFTInterpolator,
     FFTInterpolator,
     compute_B_plasma,
+    lattice_eval_grid,
     singular_integral,
     virtual_casing_biot_savart,
 )

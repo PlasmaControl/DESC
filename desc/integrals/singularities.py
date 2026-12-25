@@ -1006,8 +1006,7 @@ def _can_linearize(interpolator, kernel):
 def _can_store_operator(interpolator, kernel):
     """Whether the matrix of ``_singular_integral_operator`` is small enough to keep.
 
-    Otherwise it is applied to the tangents as it is formed, a chunk of evaluation nodes
-    at a time.
+    This is only useful to apply it to more than one chunk of tangents.
     """
     eval_grid, source_grid = interpolator._eval_grid, interpolator._source_grid
     # size of ∂f/∂(source data), with ~8 components of data per source node
@@ -1058,9 +1057,10 @@ def _singular_integral_linearized(
     multiplication. For the jacobian wrt a few hundred parameters or more this is an
     order of magnitude less work.
 
-    If the matrix is too large to store it is instead applied as it is formed, which
-    needs memory for only ``chunk_size`` of its rows. This repeats the work for each
-    chunk of tangents, so ``jac_chunk_size`` should be as large as possible.
+    The matrix is applied as it is formed, which needs memory for only ``chunk_size`` of
+    its rows. When differentiating with ``jax.jvp`` this is repeated for each chunk of
+    tangents, while ``jax.linearize`` does it once and stores the whole matrix, see
+    ``_can_store_operator``.
     """
     skeys = _source_keys(kernel)
     ekeys = sorted(key for key in kernel.keys if key in eval_data)
@@ -1068,7 +1068,6 @@ def _singular_integral_linearized(
     s = {key: source_data[key] for key in skeys}
     # the interpolator holds arrays that may be traced, so they have to be arguments
     arrays, rebuild = arrays_and_rebuild(interpolator)
-    store = _can_store_operator(interpolator, kernel)
 
     @custom_jvp
     def integral(e, s, arrays):
@@ -1080,13 +1079,11 @@ def _singular_integral_linearized(
         de, ds, _ = tangents
         interpolator = rebuild(arrays)
         f = _singular_integral(e, s, kernel, interpolator, chunk_size)
-        ds, de = _stack(ds, skeys), _stack(de, ekeys)
-        if not store:
-            return f, _singular_integral_operator(
-                e, s, kernel, interpolator, chunk_size, (ds, de)
-            )
-        D, G = _singular_integral_operator(e, s, kernel, interpolator, chunk_size)
-        return f, _apply_operator(D, G, ds, de)
+        tangents = (_stack(ds, skeys), _stack(de, ekeys))
+        df = _singular_integral_operator(
+            e, s, kernel, interpolator, chunk_size, tangents
+        )
+        return f, df
 
     return integral(e, s, arrays)
 

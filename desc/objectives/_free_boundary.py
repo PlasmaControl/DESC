@@ -694,7 +694,7 @@ class BoundaryError(_Objective):
                 eval_grid, source_grid, self._st, self._sz, self._q
             )
 
-        # if the matrix can't be stored there is nothing to reuse between chunks
+        # whether the matrix can be stored, to reuse it between chunks of tangents
         self._linearized_integral = _can_linearize(
             interpolator, _kernel_biot_savart
         ) and _can_store_operator(interpolator, _kernel_biot_savart)

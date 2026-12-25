@@ -754,7 +754,7 @@ class TestSingularities:
     @pytest.mark.unit
     @pytest.mark.parametrize("chunk_size", [None, 7])
     def test_singular_integral_operator_not_stored(self, chunk_size, monkeypatch):
-        """Test applying the derivative of the integral without storing its matrix."""
+        """Test applying the derivative of the integral with and without storing it."""
         eq = get("HELIOTRON")
         grid = LinearGrid(M=4, N=3, NFP=eq.NFP)
         interpolator = FFTInterpolator(grid, grid, 5, 5, 6)
@@ -768,22 +768,19 @@ class TestSingularities:
             for key, val in s.items()
         }
 
-        def jac():
-            def f(s):
-                e = {key: s[key] for key in kernel.keys}
-                return _singular_integral_linearized(
-                    e, s, kernel, interpolator, chunk_size
-                )
+        def f(s):
+            e = {key: s[key] for key in kernel.keys}
+            return _singular_integral_linearized(e, s, kernel, interpolator, chunk_size)
 
-            return vmap(lambda ds: jax.jvp(f, (s,), (ds,))[1])(dss)
+        # jvp applies the matrix as it is formed, linearize stores it to reuse it
+        J1 = vmap(lambda ds: jax.jvp(f, (s,), (ds,))[1])(dss)
+        J2 = vmap(jax.linearize(f, s)[1])(dss)
+        np.testing.assert_allclose(J2, J1, rtol=1e-9, atol=1e-11 * np.abs(J1).max())
 
         assert _can_store_operator(interpolator, kernel)
-        J1 = jac()
         monkeypatch.setitem(desc_config, "avail_mem", 1e-6)
         assert _can_linearize(interpolator, kernel)
         assert not _can_store_operator(interpolator, kernel)
-        J2 = jac()
-        np.testing.assert_allclose(J2, J1, rtol=1e-9, atol=1e-11 * np.abs(J1).max())
 
     @pytest.mark.unit
     def test_singular_integral_not_linearized(self):

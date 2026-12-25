@@ -4,7 +4,7 @@ Changelog
 Performance Improvements
 
 - ``FFTInterpolator`` can evaluate singular integrals at any subset of the nodes of the source grid, eg. from ``desc.integrals.lattice_eval_grid``, with a cost and memory proportional to the number of evaluation nodes. ``BoundaryError`` uses it when given such an ``eval_grid``.
-- The derivative of singular integrals with ``FFTInterpolator`` is formed with a local interpolation to the polar nodes, which needs much less work and memory for dense source grids. When its matrix is too large to store it is applied as it is formed, rather than falling back to differentiating the integration routine. This is fastest with a large ``jac_chunk_size``.
+- The derivative of singular integrals with ``FFTInterpolator`` is formed with a local interpolation to the polar nodes, which needs much less work and memory for dense source grids. Its matrix is applied as it is formed and only stored if there is more than one chunk of tangents to reuse it for, so ``jac_chunk_size`` should be large and memory is controlled by ``B_plasma_chunk_size``.
 - Less overhead when updating the targets of linear constraints and reading ``params_dict``, which adds up when an equilibrium is perturbed and re-solved many times (eg in ``ProximalProjection``), especially on a GPU.
 
 

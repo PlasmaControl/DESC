@@ -920,7 +920,9 @@ class ObjectiveFunction(IOAble):
 
         fun = lambda x: getattr(self, "compute_" + op)(x, constants)
         if len(v) == 1:
-            if all(obj._jvp_linearize for obj in self.objectives):
+            if _many_chunks(v[0], self._jac_chunk_size) and all(
+                obj._jvp_linearize for obj in self.objectives
+            ):
                 # work that doesn't depend on the tangent is done once, rather than
                 # once for each chunk of tangents
                 _, jvpfun = jax.linearize(fun, x)
@@ -1249,6 +1251,15 @@ class ObjectiveFunction(IOAble):
     def things(self):
         """list: Unique list of optimizable things that this objective is tied to."""
         return self._things
+
+
+def _many_chunks(v, chunk_size):
+    """Whether tangents v are split into more than one chunk."""
+    return (
+        isinstance(chunk_size, (int, np.integer))
+        and v.ndim > 1
+        and v.shape[0] > chunk_size
+    )
 
 
 class _Objective(IOAble, ABC):
@@ -1603,7 +1614,7 @@ class _Objective(IOAble, ABC):
 
         if self._deriv_mode == "fwd":
             fun = lambda *x: getattr(self, "compute_" + op)(*x, constants=constants)
-            if self._jvp_linearize:
+            if self._jvp_linearize and _many_chunks(v[0], self._jac_chunk_size):
                 _, jvpfun = jax.linearize(fun, *x)
             else:
                 jvpfun = lambda *dx: Derivative.compute_jvp(

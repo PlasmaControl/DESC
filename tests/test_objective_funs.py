@@ -778,7 +778,7 @@ class TestObjectiveFunction:
         np.testing.assert_allclose(
             jax.jacfwd(jax.jacfwd(fixed))(x), H, rtol=1e-8, atol=1e-12
         )
-        
+
     @pytest.mark.unit
     def test_boundary_error_sheet_current_derivative(self):
         """Test BoundaryError derivative through surface with sheet current."""

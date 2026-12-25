@@ -22,6 +22,7 @@ from desc.utils import (
 
 from ..integrals.singularities import (
     _can_linearize,
+    _can_store_operator,
     _kernel_biot_savart,
     best_params,
     best_ratio,
@@ -693,7 +694,10 @@ class BoundaryError(_Objective):
                 eval_grid, source_grid, self._st, self._sz, self._q
             )
 
-        self._linearized_integral = _can_linearize(interpolator, _kernel_biot_savart)
+        # if the matrix can't be stored there is nothing to reuse between chunks
+        self._linearized_integral = _can_linearize(
+            interpolator, _kernel_biot_savart
+        ) and _can_store_operator(interpolator, _kernel_biot_savart)
 
         edge_pres = np.max(np.abs(eq.compute("p", grid=eval_grid)["p"]))
         warnif(

@@ -328,7 +328,7 @@ class _BIESTInterpolator(IOAble, ABC):
         "_shift_z",
     ]
 
-    _static_attrs = ["_q"]
+    _static_attrs = ["_st", "_sz", "_q"]
 
     def __init__(self, eval_grid, source_grid, st, sz, q):
         check_posint(eval_grid.NFP)
@@ -356,9 +356,9 @@ class _BIESTInterpolator(IOAble, ABC):
         )
         self._eval_grid = eval_grid
         self._source_grid = source_grid
-        self._st = st
-        self._sz = sz
-        self._q = q
+        self._st = int(st)
+        self._sz = int(sz)
+        self._q = int(q)
         self._ht = 2 * jnp.pi / source_grid.num_theta
         self._hz = 2 * jnp.pi / source_grid.num_zeta / source_grid.NFP
         r, w, _, _ = _get_quadrature_nodes(q)
@@ -988,8 +988,7 @@ def _can_linearize(interpolator, kernel):
 
     See ``_singular_integral_linearized``. This needs the interpolation to the polar
     nodes to be a convolution over the source grid, which holds for FFT interpolation
-    when the eval nodes are nodes of the source grid, and the matrix to fit comfortably
-    in memory.
+    when the eval nodes are nodes of the source grid.
     """
     if not use_jax or not isinstance(interpolator, FFTInterpolator):
         return False
@@ -1001,7 +1000,17 @@ def _can_linearize(interpolator, kernel):
     )
     if not same and interpolator._eval_idx is None:
         return False
-    # size of ∂f/∂(source data), with ~6 components of data per source node
+    return True
+
+
+def _can_store_operator(interpolator, kernel):
+    """Whether the matrix of ``_singular_integral_operator`` is small enough to keep.
+
+    Otherwise it is applied to the tangents as it is formed, a chunk of evaluation nodes
+    at a time.
+    """
+    eval_grid, source_grid = interpolator._eval_grid, interpolator._source_grid
+    # size of ∂f/∂(source data), with ~8 components of data per source node
     nbytes = 8 * kernel.ndim * 8 * eval_grid.num_nodes * source_grid.num_nodes
     avail = desc_config.get("avail_mem")
     return avail is None or nbytes < 0.15 * avail * 1024**3
@@ -1012,6 +1021,17 @@ def _stack(data, keys):
     return jnp.concatenate(
         [data[key].reshape(data[key].shape[0], -1) for key in keys], axis=-1
     )
+
+
+def _unstack(x, data, keys):
+    """Undo _stack along the last axis of x, given data with the original shapes."""
+    out = {}
+    i = 0
+    for key in keys:
+        n = 1 if data[key].ndim == 1 else data[key].shape[-1]
+        out[key] = x[..., i] if data[key].ndim == 1 else x[..., i : i + n]
+        i += n
+    return out
 
 
 def _shift(data, eps, keys):
@@ -1037,6 +1057,10 @@ def _singular_integral_linearized(
     matrix, ``_singular_integral_operator``, and applied to the tangents by matrix
     multiplication. For the jacobian wrt a few hundred parameters or more this is an
     order of magnitude less work.
+
+    If the matrix is too large to store it is instead applied as it is formed, which
+    needs memory for only ``chunk_size`` of its rows. This repeats the work for each
+    chunk of tangents, so ``jac_chunk_size`` should be as large as possible.
     """
     skeys = _source_keys(kernel)
     ekeys = sorted(key for key in kernel.keys if key in eval_data)
@@ -1044,6 +1068,7 @@ def _singular_integral_linearized(
     s = {key: source_data[key] for key in skeys}
     # the interpolator holds arrays that may be traced, so they have to be arguments
     arrays, rebuild = arrays_and_rebuild(interpolator)
+    store = _can_store_operator(interpolator, kernel)
 
     @custom_jvp
     def integral(e, s, arrays):
@@ -1055,15 +1080,25 @@ def _singular_integral_linearized(
         de, ds, _ = tangents
         interpolator = rebuild(arrays)
         f = _singular_integral(e, s, kernel, interpolator, chunk_size)
+        ds, de = _stack(ds, skeys), _stack(de, ekeys)
+        if not store:
+            return f, _singular_integral_operator(
+                e, s, kernel, interpolator, chunk_size, (ds, de)
+            )
         D, G = _singular_integral_operator(e, s, kernel, interpolator, chunk_size)
-        df = jnp.einsum("iacj,jc->ia", D, _stack(ds, skeys))
-        df += jnp.einsum("iac,ic->ia", G, _stack(de, ekeys))
-        return f, df
+        return f, _apply_operator(D, G, ds, de)
 
     return integral(e, s, arrays)
 
 
-def _singular_integral_operator(e, s, kernel, interpolator, chunk_size=None):
+def _apply_operator(D, G, ds, de):
+    """Apply the (rows of the) derivative of the integral to the stacked tangents."""
+    return jnp.einsum("iacj,jc->ia", D, ds) + jnp.einsum("iac,ic->ia", G, de)
+
+
+def _singular_integral_operator(
+    e, s, kernel, interpolator, chunk_size=None, tangents=None
+):
     """Derivative of the singular integral wrt the data at the source and eval nodes.
 
     Parameters
@@ -1076,6 +1111,10 @@ def _singular_integral_operator(e, s, kernel, interpolator, chunk_size=None):
         Interpolator with evaluation nodes that are nodes of the source grid.
     chunk_size : int or None
         Size to split the evaluation nodes into chunks.
+    tangents : tuple of ndarray, optional
+        Tangents (ds, de) in the form given by ``_stack``. If given, the derivative of
+        the integral in this direction is returned instead of the matrices, which are
+        never stored for more than ``chunk_size`` evaluation nodes.
 
     Returns
     -------
@@ -1126,14 +1165,9 @@ def _singular_integral_operator(e, s, kernel, interpolator, chunk_size=None):
     v = _chi(r) * (ht * hz) * (st * sz / 4) * r * dr * dw
     nq = v.size
     pkeys = [key for key in skeys if key != "phi"]
-    fsource = [interpolator.fourier(s[key]) for key in pkeys]
-
-    def polar_data(q):
-        return [interpolator(val, q, is_fourier=True) for val in fsource]
-
-    # source data at polar node q around each eval node, shape(ne, nq, ...)
-    polar = vmap_chunked(polar_data, chunk_size=chunk_size)(jnp.arange(nq))
-    polar = {key: jnp.moveaxis(val, 0, 1) for key, val in zip(pkeys, polar)}
+    # source data at the polar nodes around each eval node
+    interp, interp_transpose = _patch_interp(interpolator)
+    polar_data = interp(_stack(s, pkeys))
 
     def polar_pts(e_i, polar_i):
         """Contribution of each polar node around each eval node to that node."""
@@ -1148,31 +1182,13 @@ def _singular_integral_operator(e, s, kernel, interpolator, chunk_size=None):
         dS = jnp.tile(v, n) * sp["|e_theta x e_zeta|"]
         return rpz(k * dS[:, jnp.newaxis], ep["phi"]).reshape(n, nq, ndim)
 
-    # Interpolation to polar node q is a convolution over the source grid, so its
-    # matrix is given by the interpolant of a point source at node 0 (θ=0, ζ=0):
-    # interp_q(f)[i] = Σ_j kappa[q, i-j] f[j]
-    # (on all the source nodes, also when the eval nodes are only some of them)
-    delta = source_grid.meshgrid_reshape(jnp.zeros(ns).at[0].set(1.0), "rtz")[0]
-
-    def point_source(q):
-        return fft_interp2d(
-            delta,
-            n1=nt,
-            n2=nz,
-            sx=interpolator.shift_t[q],
-            sy=interpolator.shift_z[q],
-            dx=ht,
-            dy=hz,
-        ).reshape(ns, order="F")
-
-    kappa = vmap_chunked(point_source, chunk_size=chunk_size)(jnp.arange(nq))
     # nodes are ordered with θ varying fastest
     src_t, src_z = jnp.arange(ns) % nt, jnp.arange(ns) // nt
 
     def rows(chunk):
         """D and G for a chunk of eval nodes."""
         e_i = {key: chunk[key] for key in [*ekeys, "theta", "zeta"]}
-        polar_i = {key: chunk["polar " + key] for key in pkeys}
+        polar_i = _unstack(polar_data(chunk["t"], chunk["z"]), s, pkeys)
         n = e_i["theta"].shape[0]
 
         def nfp_loop(j, DG):
@@ -1201,20 +1217,187 @@ def _singular_integral_operator(e, s, kernel, interpolator, chunk_size=None):
             lambda eps: polar_pts(_shift(e_i, eps, ekeys), polar_i).sum(axis=1)
         )(jnp.zeros(Ce))
         # and from there to the data at the source nodes through the interpolation
-        R = jnp.einsum("iqac,qo->iaco", H, kappa)
+        R = interp_transpose(H)
         offset = (chunk["t"][:, jnp.newaxis] - src_t) % nt + nt * (
             (chunk["z"][:, jnp.newaxis] - src_z) % nz
         )
         D += vmap(lambda Ri, oi: Ri[..., oi])(R, offset)
-        return D, G
+        if tangents is None:
+            return D, G
+        return _apply_operator(D, G, tangents[0], chunk["tangent"])
 
     chunk = {key: e[key] for key in ekeys}
-    chunk.update({"polar " + key: polar[key] for key in pkeys})
     chunk["theta"], chunk["zeta"] = eval_theta, eval_zeta
     idx = interpolator._eval_idx
     idx = jnp.arange(ne) if idx is None else jnp.asarray(idx)
     chunk["t"], chunk["z"] = idx % nt, idx // nt
+    if tangents is not None:
+        chunk["tangent"] = tangents[1]
     return batch_map(rows, chunk, chunk_size)
+
+
+def _patch_interp(interpolator, width=16, group_size=64):
+    """Interpolation from the source grid to the polar nodes, and its transpose.
+
+    Interpolation to polar node q is a convolution over the source grid, given by the
+    interpolant κ of a point source at node 0 (θ=0, ζ=0)
+
+        f_q[i] = Σⱼ κ[q, i-j] f[j]
+
+    The interpolant of a point source at node 0 of a periodic grid with n nodes and
+    spacing h is D(x) = 1/n Σₖ exp(-2πikx/n), with x in units of h, in each of θ and ζ.
+    Applying this as a dense matrix costs (num polar nodes) × (num source nodes) for
+    each vector. The polar nodes are all in a small patch around the singularity, and D
+    is band limited, so as in a nonuniform FFT it can be written with a window ψ with a
+    support of a few nodes of a grid that is 2x finer
+
+        D(o + x) = Σₗ ψ(2x - l) M[l, o]
+
+    For the transpose, the data at the polar nodes is spread to the nodes l of the fine
+    grid in the patch, and from there the two dimensions can be transformed one after
+    the other. The interpolation does the same in reverse, and as M only depends on
+    l + 2o the transform to the fine grid is the same for all the evaluation nodes.
+
+    Parameters
+    ----------
+    interpolator : FFTInterpolator
+        Interpolator with evaluation nodes that are nodes of the source grid.
+    width : int
+        Support of the window. The relative error is ~exp(-2.2 * width).
+    group_size : int
+        Max number of polar nodes to spread to the fine grid together.
+
+    Returns
+    -------
+    interp : callable
+        ``interp(f)`` for f of shape(num source nodes, c) returns a function of the
+        integer θ and ζ indices of n nodes of the source grid, that returns f at the
+        polar nodes around them, shape(n, num polar nodes, c).
+    interp_transpose : callable
+        Function from H of shape(n, num polar nodes, a, c) to Σ_q H[i,q,a,c] κ[q,o],
+        shape(n, a, c, num source nodes).
+
+    """
+    source_grid = interpolator._source_grid
+    beta = 0.75 * np.pi * width  # optimal for 2x upsampling
+
+    def window(x):
+        # Kaiser-Bessel, I₀(βy) exp(-β)
+        y = np.sqrt(np.clip(1 - (2 * x / width) ** 2, 0, None))
+        inside = np.abs(x) < width / 2
+        return np.where(inside, scipy.special.i0e(beta * y) * np.exp(beta * (y - 1)), 0)
+
+    def fine_to_source(n, lfine):
+        """The matrix M for nodes lfine of the fine grid."""
+        k = np.fft.fftfreq(n) * n
+        z = np.sqrt(beta**2 - (np.pi * width * k / (2 * n)) ** 2)
+        psi_hat = width * np.sinh(z) / z * np.exp(-beta)  # fourier transform of ψ
+        o = np.arange(n)
+        phase = np.exp(-2j * np.pi / n * k * (lfine / 2)[:, np.newaxis]) / psi_hat / n
+        return phase @ np.exp(-2j * np.pi / n * np.outer(k, o))
+
+    nt, nz = source_grid.num_theta, source_grid.num_zeta
+    # the patch has nodes -lt...lt and -lz...lz of the fine grid
+    lt, lz = interpolator.st + width // 2 + 1, interpolator.sz + width // 2 + 1
+    pt, pz = 2 * lt + 1, 2 * lz + 1
+
+    def real_parts(Mt, Mz):
+        # D is real except for the nyquist mode, which only matters if both n are even
+        parts = [(Mt.real, Mz.real)]
+        if nt % 2 == 0 and nz % 2 == 0:
+            parts += [(-Mt.imag, Mz.imag)]
+        return parts
+
+    patch = real_parts(
+        fine_to_source(nt, np.arange(-lt, lt + 1)),
+        fine_to_source(nz, np.arange(-lz, lz + 1)),
+    )
+    # from the full source grid to the full fine grid, for f[j] and M[l, -j]
+    full = real_parts(
+        fine_to_source(nt, np.arange(2 * nt))[:, -np.arange(nt) % nt],
+        fine_to_source(nz, np.arange(2 * nz))[:, -np.arange(nz) % nz],
+    )
+
+    # polar nodes in units of the fine grid, relative to the first node of the patch.
+    # Nearby ones are grouped, to spread each group to its own small part of the patch
+    # with dense matrices (batched matmul is much faster on a GPU than scattering).
+    with jax.ensure_compile_time_eval():
+        r, w = (np.asarray(a) for a in _get_quadrature_nodes(interpolator.q)[:2])
+    x = interpolator.st * r * np.sin(w) + lt
+    y = interpolator.sz * r * np.cos(w) + lz
+    groups = _group_points(x, y, group_size)
+    x, y = np.append(x, np.nan)[groups], np.append(y, np.nan)[groups]
+    x0 = np.ceil(np.nanmin(x, axis=1) - width / 2).astype(int)
+    y0 = np.ceil(np.nanmin(y, axis=1) - width / 2).astype(int)
+    lx = int(np.floor(np.nanmax(np.nanmax(x, axis=1) - x0) + width / 2)) + 1
+    ly = int(np.floor(np.nanmax(np.nanmax(y, axis=1) - y0) + width / 2)) + 1
+    # don't go past the end of the patch
+    lx, ly = min(lx, pt), min(ly, pz)
+    x0, y0 = np.minimum(x0, pt - lx), np.minimum(y0, pz - ly)
+    ix, iy = x0[:, np.newaxis] + np.arange(lx), y0[:, np.newaxis] + np.arange(ly)
+    # shape(num groups, group size, lx) and (num groups, group size, ly)
+    wx = np.nan_to_num(window(x[..., np.newaxis] - ix[:, np.newaxis]))
+    wy = np.nan_to_num(window(y[..., np.newaxis] - iy[:, np.newaxis]))
+    idx = (ix[..., np.newaxis] * pz + iy[:, np.newaxis]).reshape(len(groups), -1)
+    # position of each polar node in the groups
+    order = np.argsort(groups.flatten(), kind="stable")[: len(r)]
+
+    def weights():
+        # shape(num groups, group size, lx * ly)
+        W = wx[..., np.newaxis] * jnp.asarray(wy)[:, :, np.newaxis]
+        return W.reshape(*groups.shape, -1)
+
+    def interp(f):
+        f = f.reshape(nz, nt, -1)  # θ varies fastest
+        fine = sum(
+            jnp.einsum("zxc,yz->yxc", jnp.einsum("zjc,xj->zxc", f, mt), mz)
+            for mt, mz in full
+        )  # shape(2 nz, 2 nt, c)
+
+        def at(t, z):
+            i = (2 * t[:, jnp.newaxis, jnp.newaxis] + ix - lt) % (2 * nt)
+            k = (2 * z[:, jnp.newaxis, jnp.newaxis] + iy - lz) % (2 * nz)
+            b = fine[k[:, :, jnp.newaxis], i[..., jnp.newaxis]]  # (n, group, lx, ly, c)
+            b = b.reshape(*b.shape[:2], -1, b.shape[-1])
+            b = jnp.einsum("gqx,ngxc->ngqc", weights(), b)
+            return b.reshape(b.shape[0], -1, b.shape[-1])[:, order]
+
+        return at
+
+    def interp_transpose(H):
+        n, nq, a, c = H.shape
+        H = jnp.moveaxis(H, 1, 0).reshape(nq, -1)
+        # index nq is padding, where the weights are 0
+        b = jnp.einsum(
+            "gqx,gqb->gxb", weights(), H.at[groups].get(mode="fill", fill_value=0)
+        )
+        b = jnp.zeros((pt * pz, H.shape[-1])).at[idx].add(b)
+        b = b.reshape(pt, pz, -1)
+        R = sum(
+            jnp.einsum("zlb,zy->byl", jnp.einsum("lzb,lx->zxb", b, mt), mz)
+            for mt, mz in patch
+        )
+        return R.reshape(n, a, c, source_grid.num_nodes)
+
+    return interp, interp_transpose
+
+
+def _group_points(x, y, size):
+    """Split points into groups of nearby ones, by repeated bisection.
+
+    Returns an array of indices of shape(num groups, <=size), padded with x.size.
+    """
+    groups = [np.arange(x.size)]
+    while max(len(g) for g in groups) > size:
+        halves = []
+        for g in groups:
+            coord = x[g] if np.ptp(x[g]) > np.ptp(y[g]) else y[g]
+            g = g[np.argsort(coord, kind="stable")]
+            halves += [g[: len(g) // 2], g[len(g) // 2 :]]
+        groups = halves
+    n = max(len(g) for g in groups)
+    pad = lambda g: np.pad(g, (0, n - len(g)), constant_values=x.size)
+    return np.array([pad(g) for g in groups])
 
 
 def _shift_polar(data, eps, keys):

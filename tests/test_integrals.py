@@ -13,6 +13,7 @@ from scipy.special import ellipe, ellipk, ellipkm1
 from tests.test_interp_utils import _c_1d, _c_1d_nyquist_freq, _c_2d, _c_2d_nyquist_freq
 from tests.test_plotting import tol_1d
 
+from desc import config as desc_config
 from desc.backend import jax, jnp, vmap
 from desc.basis import FourierZernikeBasis
 from desc.equilibrium import Equilibrium
@@ -49,6 +50,7 @@ from desc.integrals.quad_utils import (
 )
 from desc.integrals.singularities import (
     _can_linearize,
+    _can_store_operator,
     _get_quadrature_nodes,
     _kernel_nr_over_r3,
     _local_params,
@@ -748,6 +750,40 @@ class TestSingularities:
             f_sub, df_sub = fun(integral, sub, idx)
             np.testing.assert_allclose(f_sub, f[idx], atol=1e-11 * np.abs(f).max())
             np.testing.assert_allclose(df_sub, df[idx], atol=1e-11 * np.abs(df).max())
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("chunk_size", [None, 7])
+    def test_singular_integral_operator_not_stored(self, chunk_size, monkeypatch):
+        """Test applying the derivative of the integral without storing its matrix."""
+        eq = get("HELIOTRON")
+        grid = LinearGrid(M=4, N=3, NFP=eq.NFP)
+        interpolator = FFTInterpolator(grid, grid, 5, 5, 6)
+        kernel = kernels["biot_savart"]
+        keys = kernel.keys + ["|e_theta x e_zeta|", "omega"]
+        data = eq.compute(keys, grid=grid)
+        s = {key: data[key] for key in keys}
+        rng = np.random.default_rng(0)
+        dss = {
+            key: jnp.asarray(rng.standard_normal((3, *val.shape)))
+            for key, val in s.items()
+        }
+
+        def jac():
+            def f(s):
+                e = {key: s[key] for key in kernel.keys}
+                return _singular_integral_linearized(
+                    e, s, kernel, interpolator, chunk_size
+                )
+
+            return vmap(lambda ds: jax.jvp(f, (s,), (ds,))[1])(dss)
+
+        assert _can_store_operator(interpolator, kernel)
+        J1 = jac()
+        monkeypatch.setitem(desc_config, "avail_mem", 1e-6)
+        assert _can_linearize(interpolator, kernel)
+        assert not _can_store_operator(interpolator, kernel)
+        J2 = jac()
+        np.testing.assert_allclose(J2, J1, rtol=1e-9, atol=1e-11 * np.abs(J1).max())
 
     @pytest.mark.unit
     def test_singular_integral_not_linearized(self):

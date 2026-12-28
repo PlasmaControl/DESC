@@ -335,7 +335,7 @@ class SeparatrixDistanceFields(IOAble):
     """The signed distance to every edge of a separatrix, sampled on narrow bands.
 
     One field per (plane, edge): an ``EdgeCurve`` through the edge's data
-    (``separatrix_edge``), whose signed distance is sampled on the band |d| ≤ ``band``
+    (``separatrix_edge``), whose signed distance is sampled on the band ``|d| ≤ band``
     with spacing ``h`` and stored in square tiles of ``tile`` x ``tile`` cells. Every
     length parameter is a fraction of a = sqrt(<A_sep>_ζ / π), the
     effective minor radius of the separatrix, with A_sep the area inside it on a plane
@@ -673,11 +673,11 @@ class BoundaryDistance(_Objective):
     At the nodes j of the boundary (ρ = 1, α_b from ``distance_nodes`` on every plane
     ζ of the fields, θ = α_b + ι_b ζ), the residual is
 
-        f_j = sqrt(ω_ζ Δα_j |∂_θ X_j| 2π / L_sep(ζ_j)) d_e(j)(X_j),
+        f_j = sqrt(ω_ζ Δα_j ``|∂_θ X_j|`` 2π / L_sep(ζ_j)) d_e(j)(X_j),
 
     with X = (R, Z), d_e(j) the signed distance to the edge e(j) of the node's label
     (read from ``SeparatrixDistanceFields``), ω_ζ the plane weights (summing to 1) and
-    L_sep(ζ) the separatrix's perimeter on the plane. |∂_θ X_j| is computed from the
+    L_sep(ζ) the separatrix's perimeter on the plane. ``|∂_θ X_j|`` is computed from the
     current map, so Σ f_j² ≈ Σ_ζ ω_ζ (2π / L_sep) ∮ d² ds is weighted by arclength and
     does not depend on how the boundary is labelled. The node may slide along its
     edge. Normalized by the equilibrium's minor radius scale ``a``, the residual does

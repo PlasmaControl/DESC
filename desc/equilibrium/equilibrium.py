@@ -2747,6 +2747,17 @@ class RidgeEquilibrium(Equilibrium):
     the corners (``FixCornerFlatness``) and λ_0 constant on the X-lines
     (``FixXLineLambda``) are added to every solve.
 
+    Two more conditions on the profiles keep the current density bounded along ρ = 1
+    between the corners. They are not checked, and a solve does not require them:
+
+    * dι/dρ finite at ρ = 1. The current density has a term proportional to dι/dρ, which
+      no other term of the ridge basis can cancel if it diverges. This holds for any
+      ``PowerSeriesProfile``, but not for the ι of a physical separatrix, where ι - ι_b
+      goes as 1/ln(1/(1-ρ)).
+    * (dp/dρ)/(ι - ι_b) with a finite limit at ρ = 1. This is sufficient to bound the
+      resonant pressure-driven parallel current on the rational boundary, and is not
+      specific to the ridge basis.
+
     The initial guess extends every block of the surface inward as ρ^|m|, with Q_γ at
     ρ exp(iα_b), and λ_0 = 0.
 
@@ -2772,10 +2783,10 @@ class RidgeEquilibrium(Equilibrium):
         the blocks.
     pressure : Profile or ndarray shape(k,2) (optional)
         Pressure profile or array of mode numbers and spectral coefficients. Default
-        zero.
+        zero. (dp/dρ)/(ι - ι_b) should have a finite limit at ρ = 1, see above.
     iota : Profile or ndarray shape(k,2)
         Rotational transform profile or array of mode numbers and spectral
-        coefficients, with ι(1) = ι_b.
+        coefficients, with ι(1) = ι_b. dι/dρ should be finite at ρ = 1, see above.
     spectral_indexing : str (optional)
         Type of Zernike indexing scheme to use. Default ``'ansi'``.
 
@@ -2903,9 +2914,9 @@ class RidgeEquilibrium(Equilibrium):
     def set_initial_guess(self):
         """Set R_lmn, Z_lmn from the surface, λ_0 = 0, and the axis.
 
-        Every block of the surface is extended inward as ρ^|m|: the coefficient of the
-        mode (l = |m|, m, n) of each block is that of the surface's mode (m, n) of the
-        same block. The axis is the map's ρ = 0 (``AxisRSelfConsistency``).
+        Every block of the surface is extended inward as ``ρ^|m|``: the coefficient of
+        the mode ``(l = |m|, m, n)`` of each block is that of the surface's mode (m, n)
+        of the same block. The axis is the map's ρ = 0 (``AxisRSelfConsistency``).
         """
         from desc.objectives import AxisRSelfConsistency, AxisZSelfConsistency
 

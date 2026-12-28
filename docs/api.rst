@@ -12,9 +12,11 @@ Basis
 
     desc.basis.ChebyshevDoubleFourierBasis
     desc.basis.ChebyshevPolynomial
+    desc.basis.DoubleFourierRidgeSeries
     desc.basis.DoubleFourierSeries
     desc.basis.FourierSeries
     desc.basis.FourierZernikeBasis
+    desc.basis.FourierZernikeRidgeBasis
     desc.basis.PowerSeries
     desc.basis.ZernikePolynomial
 
@@ -94,6 +96,7 @@ Equilibrium
 
     desc.equilibrium.EquilibriaFamily
     desc.equilibrium.Equilibrium
+    desc.equilibrium.RidgeEquilibrium
 
 Examples
 ********
@@ -131,6 +134,7 @@ Geometry
 
     desc.geometry.FourierPlanarCurve
     desc.geometry.FourierRZCurve
+    desc.geometry.FourierRZToroidalRidgeSurface
     desc.geometry.FourierRZToroidalSurface
     desc.geometry.FourierXYCurve
     desc.geometry.FourierXYZCurve
@@ -151,6 +155,8 @@ Grid
     desc.grid.QuadratureGrid
     desc.grid.find_least_rational_surfaces
     desc.grid.find_most_rational_surfaces
+    desc.grid.RidgeConcentricGrid
+    desc.grid.RidgeSymConcentricGrid
 
 Integrals
 *********
@@ -209,6 +215,7 @@ Objective Functions
     desc.objectives.AspectRatio
     desc.objectives.BallooningStability
     desc.objectives.BootstrapRedlConsistency
+    desc.objectives.BoundaryDistance
     desc.objectives.BoundaryError
     desc.objectives.BScaleLength
     desc.objectives.CoilArclengthVariance
@@ -232,6 +239,8 @@ Objective Functions
     desc.objectives.FixBoundaryR
     desc.objectives.FixBoundaryZ
     desc.objectives.FixCoilCurrent
+    desc.objectives.FixCornerFlatness
+    desc.objectives.FixCorners
     desc.objectives.FixCurrent
     desc.objectives.FixElectronDensity
     desc.objectives.FixElectronTemperature
@@ -254,6 +263,7 @@ Objective Functions
     desc.objectives.FixSumModesR
     desc.objectives.FixSumModesZ
     desc.objectives.FixThetaSFL
+    desc.objectives.FixXLineLambda
     desc.objectives.ForceBalance
     desc.objectives.ForceBalanceAnisotropic
     desc.objectives.FusionPower
@@ -263,6 +273,7 @@ Objective Functions
     desc.objectives.get_fixed_axis_constraints
     desc.objectives.get_fixed_boundary_constraints
     desc.objectives.get_NAE_constraints
+    desc.objectives.get_soft_boundary_constraints
     desc.objectives.GoodCoordinates
     desc.objectives.HeatingPowerISS04
     desc.objectives.HelicalForceBalance
@@ -288,6 +299,7 @@ Objective Functions
     desc.objectives.QuasisymmetryTwoTerm
     desc.objectives.RadialForceBalance
     desc.objectives.RotationalTransform
+    desc.objectives.SeparatrixDistanceFields
     desc.objectives.ShareParameters
     desc.objectives.Shear
     desc.objectives.SurfaceCurrentRegularization

@@ -33,6 +33,8 @@ Equilibrium
     desc.objectives.CurrentDensity
     desc.objectives.RadialForceBalance
     desc.objectives.HelicalForceBalance
+    desc.objectives.BoundaryDistance
+    desc.objectives.SeparatrixDistanceFields
 
 
 Fast ion confinement
@@ -196,6 +198,9 @@ Fixing degrees of freedom
     desc.objectives.FixSumModesZ
     desc.objectives.FixSumModesLambda
     desc.objectives.FixThetaSFL
+    desc.objectives.FixCorners
+    desc.objectives.FixCornerFlatness
+    desc.objectives.FixXLineLambda
     desc.objectives.FixOmniWell
     desc.objectives.FixOmniMap
     desc.objectives.FixOmniBmax
@@ -230,6 +235,7 @@ Utilities for getting common groups of constraints
     desc.objectives.get_NAE_constraints
     desc.objectives.get_fixed_axis_constraints
     desc.objectives.get_equilibrium_objective
+    desc.objectives.get_soft_boundary_constraints
 
 
 Optimization
@@ -288,6 +294,8 @@ created and passed to the corresponding objective.
     desc.grid.LinearGrid
     desc.grid.QuadratureGrid
     desc.grid.ConcentricGrid
+    desc.grid.RidgeConcentricGrid
+    desc.grid.RidgeSymConcentricGrid
 
 ``desc.grid`` also contains utilities for finding the most and least rational surfaces
 for a given iota profile, for either avoiding or analyzing rational surfaces.

@@ -45,6 +45,7 @@ from desc.objectives import (
     AspectRatio,
     BallooningStability,
     BootstrapRedlConsistency,
+    BoundaryDistance,
     BoundaryError,
     BoundaryRSelfConsistency,
     BoundaryZSelfConsistency,
@@ -89,6 +90,7 @@ from desc.objectives import (
     QuasisymmetryTripleProduct,
     QuasisymmetryTwoTerm,
     RotationalTransform,
+    SeparatrixDistanceFields,
     Shear,
     SurfaceCurrentRegularization,
     SurfaceQuadraticFlux,
@@ -3558,6 +3560,10 @@ class TestComputeScalarResolution:
         DeflationOperator,
         # need to avoid blowup near the axis
         MercierStability,
+        # need a RidgeEquilibrium and a separatrix; tested in test_ridge_equilibrium.py
+        BoundaryDistance,
+        # not an objective: the distance fields read by BoundaryDistance
+        SeparatrixDistanceFields,
         # we do not test these since they depend too much on what the user wants
         ExternalObjective,
         LinearObjectiveFromUser,
@@ -4114,6 +4120,10 @@ class TestObjectiveNaNGrad:
         SurfaceQuadraticFlux,
         ToroidalFlux,
         VacuumBoundaryError,
+        # need a RidgeEquilibrium and a separatrix; tested in test_ridge_equilibrium.py
+        BoundaryDistance,
+        # not an objective: the distance fields read by BoundaryDistance
+        SeparatrixDistanceFields,
         # we do not test these since they depend too much on what the user wants
         ExternalObjective,
         GenericObjective,

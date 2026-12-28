@@ -3,6 +3,7 @@ Changelog
 
 New Features
 
+- Adds ``RidgeEquilibrium``, an equilibrium whose last closed flux surface is a sharp separatrix with X-point corners. It is represented in the new ridge bases ``FourierZernikeRidgeBasis`` and ``DoubleFourierRidgeSeries``, with the boundary surface ``FourierRZToroidalRidgeSurface`` and the grids ``RidgeConcentricGrid`` and ``RidgeSymConcentricGrid``. Also adds the constraints ``FixCorners``, ``FixCornerFlatness`` and ``FixXLineLambda``, the getter ``get_soft_boundary_constraints``, and the ``BoundaryDistance`` objective with ``SeparatrixDistanceFields`` for fitting the boundary to a separatrix. See the [sharp equilibrium tutorial](https://desc-docs.readthedocs.io/en/latest/notebooks/tutorials/sharp_equilibrium.html).
 - Adds `desc.compat.flip_magnetic_field` compatibility function to reverse the direction of an Equilibrium magnetic field.
 
 Breaking Changes and Deprecations

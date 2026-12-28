@@ -8,11 +8,16 @@ from .curve import (
     FourierXYZCurve,
     SplineXYZCurve,
 )
-from .surface import FourierRZToroidalSurface, ZernikeRZToroidalSection
+from .surface import (
+    FourierRZToroidalRidgeSurface,
+    FourierRZToroidalSurface,
+    ZernikeRZToroidalSection,
+)
 
 __all__ = [
     "FourierPlanarCurve",
     "FourierRZCurve",
+    "FourierRZToroidalRidgeSurface",
     "FourierRZToroidalSurface",
     "FourierXYCurve",
     "FourierXYZCurve",

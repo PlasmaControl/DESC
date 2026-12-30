@@ -446,6 +446,37 @@ def test_contract_equilibrium():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("spline", [False, True])
+def test_contract_equilibrium_nonzero_profiles(spline):
+    """Test that contracted profiles are unchanged in real space."""
+    eq = get("HELIOTRON")  # has nonzero pressure and iota, unlike ESTELL
+    if spline:
+        knots = np.linspace(0, 1, 101)
+        eq.pressure = SplineProfile(eq.pressure(knots), knots)
+        eq.iota = SplineProfile(eq.iota(knots), knots)
+    rho = 0.5
+    eq_half_rho = contract_equilibrium(eq, rho)
+
+    x = np.linspace(0, 1, 20)
+    for key in ["pressure", "iota"]:
+        old, new = getattr(eq, key), getattr(eq_half_rho, key)
+        assert type(new) is type(old)
+        # the spline is interpolated on new knots, a power series is rescaled exactly
+        rtol = 1e-5 if spline else 1e-12
+        np.testing.assert_allclose(new(x), old(x * rho), rtol=rtol, err_msg=key)
+
+    grid_args = {"M": eq.M_grid, "N": eq.N_grid, "NFP": eq.NFP}
+    contract_grid = LinearGrid(rho=np.linspace(0.1, 1, 5), **grid_args)
+    grid = LinearGrid(rho=np.linspace(0.1, 1, 5) * rho, **grid_args)
+    np.testing.assert_allclose(
+        eq_half_rho.compute("|B|", grid=contract_grid)["|B|"],
+        eq.compute("|B|", grid=grid)["|B|"],
+        rtol=1e-6,
+        err_msg="|B|",
+    )
+
+
+@pytest.mark.unit
 def test_contract_equilibrium_warns_errors():
     """Test contract_equilibrium utility function warning for profiles."""
     eq = get("ESTELL")

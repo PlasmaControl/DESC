@@ -440,8 +440,9 @@ def contract_equilibrium(
         as the old profile, with no rescaling performed. This means the new equilibrium
         has a physically different profile than the original equilibrium.
     profile_num_points : int
-        Number of points to use when fitting or re-scaling the profiles. Defaults to
-        ``eq.L_grid``
+        Number of points to use when fitting the contracted profiles with a
+        ``SplineProfile``. Not used for a ``PowerSeriesProfile``, which is re-scaled
+        exactly. Defaults to ``eq.L_grid``
     copy : bool
         Whether or not to return a copy or to modify the original equilibrium.
 
@@ -478,13 +479,10 @@ def contract_equilibrium(
             return profile
         is_power_series = isinstance(profile, PowerSeriesProfile)
         if contract_profiles and is_power_series:
-            # only PowerSeriesProfile both
-            # a) has a from_values
-            # b) can safely use that from_values to represent a subset of itself
-            x = np.linspace(0, 1, profile_num_points)
-            grid = LinearGrid(rho=x / rho)
-            y = profile.compute(grid)
-            return profile.from_values(x=x, y=y)
+            # f(rho*x) = sum_l (a_l * rho**l) * x**l, so no fit is needed
+            new_profile = profile.copy()
+            new_profile.params = profile.params * rho ** profile.basis.modes[:, 0]
+            return new_profile
         elif contract_profiles:
             warnif(
                 not isinstance(profile, SplineProfile),
@@ -494,7 +492,7 @@ def contract_equilibrium(
                 "Falling back to fitting the values with a SplineProfile",
             )
             x = np.linspace(0, 1, profile_num_points)
-            grid = LinearGrid(rho=x / rho)
+            grid = LinearGrid(rho=x * rho)
             y = profile.compute(grid)
             return SplineProfile(knots=x, values=y)
         else:  # don't do any scaling of the profile

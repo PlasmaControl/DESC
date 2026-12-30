@@ -19,6 +19,7 @@ Bug Fixes
 - Fixes ``GenericObjective`` returning one value per node of the grid for quantities that depend on only ``theta`` or only ``zeta`` (such as ``A(z)`` and ``perimeter(z)``). As is already done for quantities that depend on only ``rho``, it now returns one value per unique ``theta`` or ``zeta``, so the length of its output, and of any ``target``, ``bounds`` or ``weight`` array given for such a quantity, is now ``grid.num_theta`` or ``grid.num_zeta`` instead of ``grid.num_nodes``.
 - Fixes ``FourierRZCurve.from_values`` rejecting curves whose points do not start at the first sample at or after ``phi = 0``, such as a closed curve given with ``phi`` from ``-pi`` to ``pi``.
 - Fixes the CPU fallback of ``desc.set_device("gpu")`` when no NVIDIA driver is found or JAX has no GPU backend.
+- Fixes ``FourierPlanarCurve.from_values`` (and ``to_FourierPlanar``) returning a mirrored curve when the points lie in a horizontal plane and are ordered such that the fitted normal vector has to be flipped. Circles were not affected.
 
 
 v0.17.4

@@ -916,17 +916,9 @@ class FourierPlanarCurve(Curve):
         U, _, _ = np.linalg.svd(coords_centered.T)
         normal = U[:, -1].T  # left singular vector of the least singular value
 
-        # axis and angle of rotation
+        # rotate to X-Y plane with the inverse of the rotation used in compute
         Z_axis = np.array([0, 0, 1])
-        axis = np.cross(Z_axis, normal)
-        dotprod = np.dot(Z_axis, normal)
-        angle = np.arccos(dotprod)
-        rotmat = np.where(  # handle the case where normal is aligned with the -Z axis
-            np.allclose(dotprod, -1.0),
-            np.diag(np.array([1.0, -1.0, -1.0])),
-            rotation_matrix(axis, angle),
-        )
-        coords_rotated = coords_centered @ rotmat  # rotate to X-Y plane
+        coords_rotated = coords_centered @ rotation_matrix(Z_axis, normal)
 
         warnif(
             np.max(np.abs(coords_rotated[:, 2])) > 1e-14,  # check Z=0 for all points
@@ -956,10 +948,8 @@ class FourierPlanarCurve(Curve):
             # original curve was parameterized "backwards" (clockwise),
             # compared to FourierPlanarCurve assumption
             normal = -normal  # flip normal vector direction
-            rotmat = rotation_matrix(axis, np.pi)
-            coords_rotated = (
-                coords_rotated @ rotmat
-            )  # flip on X-Y plane to match normal vector
+            # redo the rotation to match the new normal vector
+            coords_rotated = coords_centered @ rotation_matrix(Z_axis, normal)
 
         # polar radius and angle
         r = np.sqrt(coords_rotated[:, 0] ** 2 + coords_rotated[:, 1] ** 2)

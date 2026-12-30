@@ -741,6 +741,38 @@ class TestFourierPlanarCurve:
             coords_planar, np.flip(coords_backwards_planar, axis=0), atol=1e-10
         )
 
+    @pytest.mark.unit
+    @pytest.mark.filterwarnings("ignore:Curve values are not planar")  # roundoff
+    @pytest.mark.parametrize("direction", [1, -1])
+    @pytest.mark.parametrize(
+        "normal", [[0, 0, 1], [0, 0, -1], [1e-10, 0, 1], [0, 1e-3, -1], [1, 2, 3]]
+    )
+    def test_from_values_asymmetric(self, normal, direction):
+        """Test fit of a curve with no symmetry, traversed in either direction."""
+        s = np.linspace(0, 2 * np.pi, 100, endpoint=False)
+        r = 1 + 0.2 * np.cos(s) + 0.1 * np.sin(2 * s)
+        # orthonormal vectors in the plane, with e1 x e2 = normal
+        normal = np.array(normal) / np.linalg.norm(normal)
+        e1 = np.cross([0, 1, 0], normal)
+        e1 /= np.linalg.norm(e1)
+        e2 = np.cross(normal, e1)
+        x = np.outer(r * np.cos(s), e1) + np.outer(r * np.sin(s), e2)
+        coords = (x + np.array([5, 3, 1]))[::direction]
+
+        c = FourierPlanarCurve.from_values(coords, N=20, basis="xyz")
+        np.testing.assert_allclose(c.normal, direction * normal, atol=1e-8)
+
+        # points of the fitted curve should satisfy the equation of the original curve
+        x = c.compute("x", grid=LinearGrid(N=50), basis="xyz")["x"]
+        x = np.asarray(x) - np.array([5, 3, 1])
+        np.testing.assert_allclose(x @ normal, 0, atol=1e-8)
+        t = np.arctan2(x @ e2, x @ e1)
+        np.testing.assert_allclose(
+            np.hypot(x @ e1, x @ e2),
+            1 + 0.2 * np.cos(t) + 0.1 * np.sin(2 * t),
+            atol=1e-5,
+        )
+
 
 class TestFourierXYCurve:
     """Tests for FourierXYCurve class."""

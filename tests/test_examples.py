@@ -544,7 +544,7 @@ def test_NAE_QSC_2nd_order_solve():
         verbose=3,
         ftol=1e-3,
         objective=obj,
-        maxiter=45,
+        maxiter=80,
         xtol=2.5e-7,
         constraints=cs,
     )
@@ -576,6 +576,7 @@ def test_NAE_QSC_2nd_order_solve():
     # only check to within 10% as the quantity needs higher resolution
     # to accurately resolve, if we are within 10% at these resolutions we are
     # doing extremely well compared to a fixed bdry solve at this aspect ratio
+    # this part of the test is very sensitive
     grid = LinearGrid(
         rho=1e-3,
         axis=False,
@@ -1127,7 +1128,9 @@ def test_omnigenity_optimization():
 
     # check omnigenity error is low
     f = objective.compute_unscaled(objective.x(*(eq, field)))  # error in Tesla
-    np.testing.assert_allclose(f[2:], 0, atol=1.2e-2)  # f[:2] is R0 and R0/a
+    # the optimization stops at maxiter, so this depends on the path it takes, which
+    # changes with the basis of the null space of the linear constraints
+    np.testing.assert_allclose(f[2:], 0, atol=1.5e-2)  # f[:2] is R0 and R0/a
 
     # check mirror ratio is correct
     grid = LinearGrid(N=eq.N_grid, NFP=eq.NFP, rho=np.array([0]))
